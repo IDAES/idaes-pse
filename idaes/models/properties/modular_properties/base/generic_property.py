@@ -4226,10 +4226,12 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_flow_mass_phase(b, p):
-                if b.get_material_flow_basis() == MaterialFlowBasis.mass:
-                    return b.flow_mass * b.phase_frac[p]
-                elif self.get_material_flow_basis() == MaterialFlowBasis.molar:
+                if b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     return b.mw_phase[p] * b.flow_mol_phase[p]
+                elif b.get_material_flow_basis() == MaterialFlowBasis.mass:
+                    # phase_frac is a molar fraction for every state definition, so
+                    # convert it to a mass split: w_p = phase_frac * mw_phase / mw.
+                    return b.flow_mass * b.phase_frac[p] * b.mw_phase[p] / b.mw
                 else:
                     raise PropertyPackageError(
                         "{0} Generic Property Package set to use unsupported "
