@@ -4213,8 +4213,8 @@ class GenericStateBlockData(StateBlockData):
                 )
             else:
                 raise PropertyPackageError(
-                    "{} Generic Property Package set to use unsupported "
-                    "material flow basis: {}".format(
+                    "{0} Generic Property Package set to use unsupported "
+                    "material flow basis: {1}".format(
                         self.name, self.get_material_flow_basis()
                     )
                 )
@@ -4232,8 +4232,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.mw_phase[p] * b.flow_mol_phase[p]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4257,8 +4257,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mol_comp[i] * b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4278,16 +4278,16 @@ class GenericStateBlockData(StateBlockData):
             def rule_flow_mass_phase_comp(b, p, i):
                 if b.get_material_flow_basis() == MaterialFlowBasis.mass:
                     raise PropertyPackageError(
-                        "{} Generic property Package set to use material flow "
-                        "basis {}, but flow_mass_phase_comp was not created "
+                        "{0} Generic property Package set to use material flow "
+                        "basis {1}, but flow_mass_phase_comp was not created "
                         "by state definition."
                     )
                 elif b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     return b.flow_mol_phase_comp[p, i] * b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4314,8 +4314,8 @@ class GenericStateBlockData(StateBlockData):
                 )
             else:
                 raise PropertyPackageError(
-                    "{} Generic Property Package set to use unsupported "
-                    "material flow basis: {}".format(
+                    "{0} Generic Property Package set to use unsupported "
+                    "material flow basis: {1}".format(
                         self.name, self.get_material_flow_basis()
                     )
                 )
@@ -4333,8 +4333,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mass_phase[p] / b.mw_phase[p]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4358,8 +4358,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mass_comp[i] / b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4379,16 +4379,16 @@ class GenericStateBlockData(StateBlockData):
             def rule_flow_mol_phase_comp(b, p, i):
                 if b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     raise PropertyPackageError(
-                        "{} Generic property Package set to use material flow "
-                        "basis {}, but flow_mol_phase_comp was not created "
+                        "{0} Generic property Package set to use material flow "
+                        "basis {1}, but flow_mol_phase_comp was not created "
                         "by state definition."
                     )
                 elif b.get_material_flow_basis() == MaterialFlowBasis.mass:
                     return b.flow_mass_phase_comp[p, i] / b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4412,8 +4412,8 @@ class GenericStateBlockData(StateBlockData):
                     return self.flow_mass / self.dens_mass
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4433,8 +4433,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mass_phase[p] / b.dens_mass_phase[p]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
