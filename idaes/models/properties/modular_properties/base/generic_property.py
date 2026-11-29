@@ -3960,7 +3960,7 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mass(b):
-                return sum(b.dens_mass_phase[p] * b.phase_frac[p] for p in b.phase_list)
+                return b.dens_mol * b.mw
 
             self.dens_mass = Expression(doc="Mixture mass density", rule=rule_dens_mass)
         except AttributeError:
@@ -3987,7 +3987,7 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mol(b):
-                return sum(b.dens_mol_phase[p] * b.phase_frac[p] for p in b.phase_list)
+                return 1/sum(b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list)
 
             self.dens_mol = Expression(doc="Mixture molar density", rule=rule_dens_mol)
         except AttributeError:
@@ -4298,7 +4298,6 @@ class GenericStateBlockData(StateBlockData):
                 rule=rule_flow_mass_phase_comp,
             )
         except AttributeError as e:
-            print(e)
             self.del_component(self.flow_mass_phase_comp)
             raise
 
@@ -4629,7 +4628,7 @@ class GenericStateBlockData(StateBlockData):
                     / sum(
                         b.mw_comp[k] * b.mole_frac_phase_comp_true[p, k]
                         for k in b.params.true_species_set
-                        if (p, k) in b.paramas.true_phase_component_set
+                        if (p, k) in b.params.true_phase_component_set
                     )
                 )
 
