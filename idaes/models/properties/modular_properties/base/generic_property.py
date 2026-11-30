@@ -3987,7 +3987,9 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mol(b):
-                return 1 / sum(b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list)
+                return 1 / sum(
+                    b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list
+                )
 
             self.dens_mol = Expression(doc="Mixture molar density", rule=rule_dens_mol)
         except AttributeError:
@@ -4282,7 +4284,9 @@ class GenericStateBlockData(StateBlockData):
                     raise PropertyPackageError(
                         "{0} Generic property Package set to use material flow "
                         "basis {1}, but flow_mass_phase_comp was not created "
-                        "by state definition."
+                        "by state definition.".format(
+                            b.name, b.get_material_flow_basis()
+                        )
                     )
                 elif b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     return b.flow_mol_phase_comp[p, i] * b.mw_comp[i]
@@ -4383,7 +4387,9 @@ class GenericStateBlockData(StateBlockData):
                     raise PropertyPackageError(
                         "{0} Generic property Package set to use material flow "
                         "basis {1}, but flow_mol_phase_comp was not created "
-                        "by state definition."
+                        "by state definition.".format(
+                            b.name, b.get_material_flow_basis()
+                        )
                     )
                 elif b.get_material_flow_basis() == MaterialFlowBasis.mass:
                     return b.flow_mass_phase_comp[p, i] / b.mw_comp[i]
