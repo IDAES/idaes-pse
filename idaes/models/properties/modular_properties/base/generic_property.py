@@ -3987,7 +3987,7 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mol(b):
-                return 1/sum(b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list)
+                return 1 / sum(b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list)
 
             self.dens_mol = Expression(doc="Mixture molar density", rule=rule_dens_mol)
         except AttributeError:
