@@ -3987,6 +3987,11 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mol(b):
+                # phase_frac is always 1 for a single phase, so skip the
+                # weighting and the division it introduces.
+                if len(b.phase_list) == 1:
+                    p = next(iter(b.phase_list))
+                    return b.dens_mol_phase[p]
                 return 1 / sum(
                     b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list
                 )
