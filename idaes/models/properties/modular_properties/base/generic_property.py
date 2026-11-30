@@ -4600,11 +4600,14 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_mass_frac_apparent(b, p, j):
+                # mw_comp covers only the state-basis species, so read
+                # apparent species weights from their components.
                 return (
-                    b.mw_comp[j]
+                    b.params.get_component(j).mw
                     * b.mole_frac_phase_comp_apparent[p, j]
                     / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_apparent[p, k]
+                        b.params.get_component(k).mw
+                        * b.mole_frac_phase_comp_apparent[p, k]
                         for k in b.params.apparent_species_set
                         if (p, k) in b.params.apparent_phase_component_set
                     )
@@ -4624,11 +4627,13 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_mass_frac_true(b, p, j):
+                # mw_comp covers only the state-basis species, so read
+                # true species weights from their components.
                 return (
-                    b.mw_comp[j]
+                    b.params.get_component(j).mw
                     * b.mole_frac_phase_comp_true[p, j]
                     / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_true[p, k]
+                        b.params.get_component(k).mw * b.mole_frac_phase_comp_true[p, k]
                         for k in b.params.true_species_set
                         if (p, k) in b.params.true_phase_component_set
                     )
@@ -4700,12 +4705,13 @@ class GenericStateBlockData(StateBlockData):
                     return Expression.Skip
                 else:
                     return b.mole_frac_phase_comp_apparent[p, j] / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_apparent[p, k]
+                        b.params.get_component(k).mw
+                        * b.mole_frac_phase_comp_apparent[p, k]
                         for k in b.params.solvent_set
                     )
 
             self.molality_phase_comp_apparent = Expression(
-                self.phase_component_set,
+                self.params.apparent_phase_component_set,
                 rule=rule_molality_apparent,
                 doc="Component molalitites",
             )
@@ -4724,12 +4730,12 @@ class GenericStateBlockData(StateBlockData):
                     return Expression.Skip
                 else:
                     return b.mole_frac_phase_comp_true[p, j] / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_true[p, k]
+                        b.params.get_component(k).mw * b.mole_frac_phase_comp_true[p, k]
                         for k in b.params.solvent_set
                     )
 
             self.molality_phase_comp_true = Expression(
-                self.phase_component_set,
+                self.params.true_phase_component_set,
                 rule=rule_molality_true,
                 doc="Component molalitites",
             )
@@ -4829,7 +4835,7 @@ class GenericStateBlockData(StateBlockData):
                 return b.mole_frac_phase_comp_true[p, i] * b.pressure
 
             self.pressure_phase_comp_true = Expression(
-                self.phase_component_set,
+                self.params.true_phase_component_set,
                 doc="Component partial pressure in phase",
                 rule=rule_partial_pressure,
             )
@@ -4844,7 +4850,7 @@ class GenericStateBlockData(StateBlockData):
                 return b.mole_frac_phase_comp_apparent[p, i] * b.pressure
 
             self.pressure_phase_comp_apparent = Expression(
-                self.phase_component_set,
+                self.params.apparent_phase_component_set,
                 doc="Component partial pressure in phase",
                 rule=rule_partial_pressure,
             )
