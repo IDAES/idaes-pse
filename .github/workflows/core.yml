@@ -61,13 +61,9 @@ jobs:
         with:
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
       - name: Install Black
-        # unlike the other jobs, we don't need to install IDAES and/or all the dev dependencies,
-        # but we still want to specify the Black version to use in requirements-dev.txt for local development
-        # so we extract the relevant line and pass it to a simple `pip install`
+        # unlike the other jobs, we don't need to install IDAES and/or all the dev dependencies so we just install black
         run: |
-          # we store the version
-          black_requirement="$(grep 'black==' requirements-dev.txt)"
-          pip --no-cache-dir install --progress-bar off "$black_requirement"
+          pip --no-cache-dir install --progress-bar off black
       - name: Run Black to verify that the committed code is formatted
         run: |
           black --check --diff .
@@ -92,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         os:
           - linux
           - win64
@@ -298,7 +294,7 @@ jobs:
           echo "" > pytest.ini
       - name: Install and run compatibility tests
         run: |
-          pip install "git+https://github.com/IDAES/idaes-compatibility@0.23.8"
+          pip install "git+https://github.com/IDAES/idaes-compatibility@0.26.9"
           pytest --pyargs idaes_compatibility
       - name: Environment summary
         if: always()
