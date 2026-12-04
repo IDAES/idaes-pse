@@ -248,7 +248,7 @@ jobs:
           echo "::group::Display pylint version"
           pip show pylint astroid
           echo "::endgroup::"
-          pylint --rcfile=./.pylint/pylintrc --disable=R --output-format=idaes_reporters.DisplayProgress,colorized,idaes_reporters.GHACheckAnnotations:pylint.txt "$pylint_target_dir"
+          pylint --rcfile=./.pylint/pylintrc --disable=R --output-format=colorized,idaes_reporters.GHACheckAnnotations:pylint.txt "$pylint_target_dir"
       - name: Generate GHA Check Annotations from Pylint report
         if: success() || failure()
         run: |
