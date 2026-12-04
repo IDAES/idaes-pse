@@ -3960,7 +3960,7 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mass(b):
-                return sum(b.dens_mass_phase[p] * b.phase_frac[p] for p in b.phase_list)
+                return b.dens_mol * b.mw
 
             self.dens_mass = Expression(doc="Mixture mass density", rule=rule_dens_mass)
         except AttributeError:
@@ -3987,7 +3987,14 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_dens_mol(b):
-                return sum(b.dens_mol_phase[p] * b.phase_frac[p] for p in b.phase_list)
+                # phase_frac is always 1 for a single phase, so skip the
+                # weighting and the division it introduces.
+                if len(b.phase_list) == 1:
+                    p = next(iter(b.phase_list))
+                    return b.dens_mol_phase[p]
+                return 1 / sum(
+                    b.phase_frac[p] / b.dens_mol_phase[p] for p in b.phase_list
+                )
 
             self.dens_mol = Expression(doc="Mixture molar density", rule=rule_dens_mol)
         except AttributeError:
@@ -4213,8 +4220,8 @@ class GenericStateBlockData(StateBlockData):
                 )
             else:
                 raise PropertyPackageError(
-                    "{} Generic Property Package set to use unsupported "
-                    "material flow basis: {}".format(
+                    "{0} Generic Property Package set to use unsupported "
+                    "material flow basis: {1}".format(
                         self.name, self.get_material_flow_basis()
                     )
                 )
@@ -4226,14 +4233,16 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_flow_mass_phase(b, p):
-                if b.get_material_flow_basis() == MaterialFlowBasis.mass:
-                    return b.flow_mass * b.phase_frac[p]
-                elif self.get_material_flow_basis() == MaterialFlowBasis.molar:
+                if b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     return b.mw_phase[p] * b.flow_mol_phase[p]
+                elif b.get_material_flow_basis() == MaterialFlowBasis.mass:
+                    # phase_frac is a molar fraction for every state definition, so
+                    # convert it to a mass split: w_p = phase_frac * mw_phase / mw.
+                    return b.flow_mass * b.phase_frac[p] * b.mw_phase[p] / b.mw
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4257,8 +4266,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mol_comp[i] * b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4278,16 +4287,18 @@ class GenericStateBlockData(StateBlockData):
             def rule_flow_mass_phase_comp(b, p, i):
                 if b.get_material_flow_basis() == MaterialFlowBasis.mass:
                     raise PropertyPackageError(
-                        "{} Generic property Package set to use material flow "
-                        "basis {}, but flow_mass_phase_comp was not created "
-                        "by state definition."
+                        "{0} Generic property Package set to use material flow "
+                        "basis {1}, but flow_mass_phase_comp was not created "
+                        "by state definition.".format(
+                            b.name, b.get_material_flow_basis()
+                        )
                     )
                 elif b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     return b.flow_mol_phase_comp[p, i] * b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4297,8 +4308,7 @@ class GenericStateBlockData(StateBlockData):
                 doc="Phase-component mass flow rate",
                 rule=rule_flow_mass_phase_comp,
             )
-        except AttributeError as e:
-            print(e)
+        except AttributeError:
             self.del_component(self.flow_mass_phase_comp)
             raise
 
@@ -4315,8 +4325,8 @@ class GenericStateBlockData(StateBlockData):
                 )
             else:
                 raise PropertyPackageError(
-                    "{} Generic Property Package set to use unsupported "
-                    "material flow basis: {}".format(
+                    "{0} Generic Property Package set to use unsupported "
+                    "material flow basis: {1}".format(
                         self.name, self.get_material_flow_basis()
                     )
                 )
@@ -4334,8 +4344,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mass_phase[p] / b.mw_phase[p]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4359,8 +4369,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mass_comp[i] / b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4380,16 +4390,18 @@ class GenericStateBlockData(StateBlockData):
             def rule_flow_mol_phase_comp(b, p, i):
                 if b.get_material_flow_basis() == MaterialFlowBasis.molar:
                     raise PropertyPackageError(
-                        "{} Generic property Package set to use material flow "
-                        "basis {}, but flow_mol_phase_comp was not created "
-                        "by state definition."
+                        "{0} Generic property Package set to use material flow "
+                        "basis {1}, but flow_mol_phase_comp was not created "
+                        "by state definition.".format(
+                            b.name, b.get_material_flow_basis()
+                        )
                     )
                 elif b.get_material_flow_basis() == MaterialFlowBasis.mass:
                     return b.flow_mass_phase_comp[p, i] / b.mw_comp[i]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4413,8 +4425,8 @@ class GenericStateBlockData(StateBlockData):
                     return self.flow_mass / self.dens_mass
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4434,8 +4446,8 @@ class GenericStateBlockData(StateBlockData):
                     return b.flow_mass_phase[p] / b.dens_mass_phase[p]
                 else:
                     raise PropertyPackageError(
-                        "{} Generic Property Package set to use unsupported "
-                        "material flow basis: {}".format(
+                        "{0} Generic Property Package set to use unsupported "
+                        "material flow basis: {1}".format(
                             self.name, self.get_material_flow_basis()
                         )
                     )
@@ -4599,11 +4611,14 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_mass_frac_apparent(b, p, j):
+                # mw_comp covers only the state-basis species, so read
+                # apparent species weights from their components.
                 return (
-                    b.mw_comp[j]
+                    b.params.get_component(j).mw
                     * b.mole_frac_phase_comp_apparent[p, j]
                     / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_apparent[p, k]
+                        b.params.get_component(k).mw
+                        * b.mole_frac_phase_comp_apparent[p, k]
                         for k in b.params.apparent_species_set
                         if (p, k) in b.params.apparent_phase_component_set
                     )
@@ -4623,13 +4638,15 @@ class GenericStateBlockData(StateBlockData):
         try:
 
             def rule_mass_frac_true(b, p, j):
+                # mw_comp covers only the state-basis species, so read
+                # true species weights from their components.
                 return (
-                    b.mw_comp[j]
+                    b.params.get_component(j).mw
                     * b.mole_frac_phase_comp_true[p, j]
                     / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_true[p, k]
+                        b.params.get_component(k).mw * b.mole_frac_phase_comp_true[p, k]
                         for k in b.params.true_species_set
-                        if (p, k) in b.paramas.true_phase_component_set
+                        if (p, k) in b.params.true_phase_component_set
                     )
                 )
 
@@ -4699,12 +4716,13 @@ class GenericStateBlockData(StateBlockData):
                     return Expression.Skip
                 else:
                     return b.mole_frac_phase_comp_apparent[p, j] / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_apparent[p, k]
+                        b.params.get_component(k).mw
+                        * b.mole_frac_phase_comp_apparent[p, k]
                         for k in b.params.solvent_set
                     )
 
             self.molality_phase_comp_apparent = Expression(
-                self.phase_component_set,
+                self.params.apparent_phase_component_set,
                 rule=rule_molality_apparent,
                 doc="Component molalitites",
             )
@@ -4723,12 +4741,12 @@ class GenericStateBlockData(StateBlockData):
                     return Expression.Skip
                 else:
                     return b.mole_frac_phase_comp_true[p, j] / sum(
-                        b.mw_comp[k] * b.mole_frac_phase_comp_true[p, k]
+                        b.params.get_component(k).mw * b.mole_frac_phase_comp_true[p, k]
                         for k in b.params.solvent_set
                     )
 
             self.molality_phase_comp_true = Expression(
-                self.phase_component_set,
+                self.params.true_phase_component_set,
                 rule=rule_molality_true,
                 doc="Component molalitites",
             )
@@ -4828,7 +4846,7 @@ class GenericStateBlockData(StateBlockData):
                 return b.mole_frac_phase_comp_true[p, i] * b.pressure
 
             self.pressure_phase_comp_true = Expression(
-                self.phase_component_set,
+                self.params.true_phase_component_set,
                 doc="Component partial pressure in phase",
                 rule=rule_partial_pressure,
             )
@@ -4843,7 +4861,7 @@ class GenericStateBlockData(StateBlockData):
                 return b.mole_frac_phase_comp_apparent[p, i] * b.pressure
 
             self.pressure_phase_comp_apparent = Expression(
-                self.phase_component_set,
+                self.params.apparent_phase_component_set,
                 doc="Component partial pressure in phase",
                 rule=rule_partial_pressure,
             )
