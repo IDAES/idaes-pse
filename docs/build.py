@@ -73,7 +73,6 @@ def run_apidoc(clean=True, dry_run=False, **kwargs):
             "apidoc",
             "../idaes",
             "../idaes/*tests*",
-            "../idaes/core/util/structfs",  # documented manually
         ],
         60,
         dry_run,
