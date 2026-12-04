@@ -4308,7 +4308,7 @@ class GenericStateBlockData(StateBlockData):
                 doc="Phase-component mass flow rate",
                 rule=rule_flow_mass_phase_comp,
             )
-        except AttributeError as e:
+        except AttributeError:
             self.del_component(self.flow_mass_phase_comp)
             raise
 
