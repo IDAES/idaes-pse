@@ -19,6 +19,7 @@ from math import inf
 
 from pyomo.environ import (
     ConcreteModel,
+    Expression,
     Var,
     Binary,
     Integers,
@@ -646,3 +647,37 @@ class TestEvalErrorWalker:
         assert isinstance(result, list)
         assert len(result) == 1
         assert "Potential division by 0" in result[0]
+
+    @pytest.mark.unit
+    def test_walker_memoizes_shared_named_expressions(self, config):
+        m = ConcreteModel()
+        m.x = Var(bounds=(-1, 1))
+        m.e1 = Expression(expr=1 / m.x)
+        m.e2 = Expression(expr=m.e1 + m.e1)
+        expr = m.e2 + sqrt(m.e1)
+
+        walker = EvalErrorWalker(config)
+        warn_list = walker.walk_expression(expr)
+
+        # 1/x inside e1 should be reported once; sqrt(e1) should still be checked
+        assert len(warn_list) == 2
+        assert sum("Potential division by 0" in w for w in warn_list) == 1
+        assert any("sqrt(e1)" in w for w in warn_list)
+
+    @pytest.mark.unit
+    def test_walker_leaf_and_named_expression_root(self, config):
+        m = ConcreteModel()
+        m.x = Var(bounds=(-1, 1))
+        m.e = Expression(expr=log(m.x))
+
+        walker = EvalErrorWalker(config)
+        assert walker.walk_expression(m.x) == []
+        assert walker.walk_expression(0) == []
+
+        first = walker.walk_expression(m.e)
+        assert len(first) == 1
+        assert "Potential log of a non-positive number" in first[0]
+
+        # Re-walking the same named Expression on the same walker skips it
+        second = walker.walk_expression(m.e)
+        assert second == []
