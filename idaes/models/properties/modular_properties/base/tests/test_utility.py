@@ -610,6 +610,61 @@ class TestGetConcentrationTerm:
             is frame2.log_pressure_phase_comp
         )
 
+    @pytest.fixture
+    def frame_eq_only(self):
+        m = Block(concrete=True)
+        m.params = Block()
+        m.params.config = ConfigBlock()
+        m.params.config.declare(
+            "equilibrium_reactions",
+            ConfigBlock(implicit=True, implicit_domain=rxn_config),
+        )
+
+        m.state = Block()
+        m.state.params = Block()
+        m.state.conc_mol_phase_comp = Var()
+        m.state.act_phase_comp = Var()
+        m.state.molality_phase_comp = Var()
+        m.state.mole_frac_phase_comp = Var()
+        m.state.mass_frac_phase_comp = Var()
+        m.state.pressure_phase_comp = Var()
+        m.state.log_conc_mol_phase_comp = Var()
+        m.state.log_act_phase_comp = Var()
+        m.state.log_molality_phase_comp = Var()
+        m.state.log_mole_frac_phase_comp = Var()
+        m.state.log_mass_frac_phase_comp = Var()
+        m.state.log_pressure_phase_comp = Var()
+
+        add_object_reference(m, "state_ref", m.state)
+        return m
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "conc_form,attr_name",
+        [
+            (ConcentrationForm.molarity, "conc_mol_phase_comp"),
+            (ConcentrationForm.activity, "act_phase_comp"),
+            (ConcentrationForm.molality, "molality_phase_comp"),
+            (ConcentrationForm.moleFraction, "mole_frac_phase_comp"),
+            (ConcentrationForm.massFraction, "mass_frac_phase_comp"),
+            (ConcentrationForm.partialPressure, "pressure_phase_comp"),
+        ],
+    )
+    def test_equilibrium_without_rate_reactions(
+        self, frame_eq_only, conc_form, attr_name
+    ):
+        frame_eq_only.params.config.equilibrium_reactions["e1"] = rxn_config
+        frame_eq_only.params.config.equilibrium_reactions["e1"].concentration_form = (
+            conc_form
+        )
+
+        assert get_concentration_term(frame_eq_only, "e1") is getattr(
+            frame_eq_only.state, attr_name
+        )
+        assert get_concentration_term(frame_eq_only, "e1", log=True) is getattr(
+            frame_eq_only.state, f"log_{attr_name}"
+        )
+
 
 class TestIdentifyVLComponentList:
     # Declare a base units dict to save code later
