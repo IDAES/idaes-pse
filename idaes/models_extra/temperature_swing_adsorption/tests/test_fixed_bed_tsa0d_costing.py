@@ -16,6 +16,7 @@ Tests for the direct air capture costing model.
 
 __author__ = "Alex Noring, Ryan Hughes"
 
+import pandas as pd
 import pytest
 
 from pyomo.environ import check_optimal_termination, ConcreteModel, value
@@ -51,8 +52,7 @@ from idaes.core.util.exceptions import ConfigurationError
 solver = get_solver()
 
 
-@pytest.fixture(scope="class")
-def base_model():
+def build_tsa_model(finite_elements, collocation_points):
     m = ConcreteModel()
     m.fs = FlowsheetBlock(dynamic=False)
 
@@ -64,8 +64,8 @@ def base_model():
         number_of_beds=600,
         transformation_method="dae.collocation",
         transformation_scheme=TransformationScheme.lagrangeRadau,
-        finite_elements=20,
-        collocation_points=6,
+        finite_elements=finite_elements,
+        collocation_points=collocation_points,
         compressor=True,
         compressor_properties=m.fs.compressor_props,
         steam_calculation=SteamCalculationType.rigorous,
@@ -87,12 +87,24 @@ def base_model():
     m.fs.unit.bed_height.fix(8)
     m.fs.unit.compressor.unit.efficiency_isentropic.fix(0.8)
 
+    return m
+
+
+@pytest.fixture(scope="class")
+def base_model():
+    m = build_tsa_model(finite_elements=20, collocation_points=6)
+
     iscale.calculate_scaling_factors(m)
 
     initializer = FixedBedTSA0DInitializer()
     initializer.initialize(m.fs.unit)
 
     return m
+
+
+def build_coarse_tsa_model():
+    # Coarse mesh and no initialization enough to build the costing blocks
+    return build_tsa_model(finite_elements=2, collocation_points=2)
 
 
 class TestCostingCaseConfigs:
@@ -115,10 +127,50 @@ class TestCostingCaseConfigs:
         assert isinstance(data, dict)
         assert len(data) > 0
 
-    @pytest.mark.integration
-    def test_get_dac_costing_invalid_case(self, base_model):
+    @pytest.mark.component
+    def test_get_dac_costing_invalid_case(self):
+        m = build_coarse_tsa_model()
         with pytest.raises(ConfigurationError, match="costing case not defined"):
-            get_dac_costing(base_model.fs.unit, "not_a_valid_case")
+            get_dac_costing(m.fs.unit, "not_a_valid_case")
+
+    @pytest.mark.component
+    def test_summary_without_costing(self):
+        m = build_coarse_tsa_model()
+        with pytest.raises(ConfigurationError, match="does not have any costing block"):
+            dac_costing_summary(m.fs.unit)
+
+
+@pytest.mark.component
+class TestCostingBuildAndReport:
+    @pytest.fixture(scope="class", params=["electric_boiler", "retrofit_ngcc"])
+    @classmethod
+    def model(self, request):
+        m = build_coarse_tsa_model()
+        get_dac_costing(m.fs.unit, request.param)
+
+        return m
+
+    def test_printed_accounts_sum_to_total_TPC(self, model, capsys):
+        print_dac_costing(model.fs.unit)
+        printed = {
+            line.split()[0]: float(line.split()[1])
+            for line in capsys.readouterr().out.splitlines()
+            if line.strip()
+        }
+
+        assert sum(printed.values()) == pytest.approx(
+            value(model.fs.costing.total_TPC), rel=1e-8
+        )
+
+    def test_summary_export(self, model, tmp_path, monkeypatch):
+        # dac_costing_summary writes the CSV to the current working directory
+        monkeypatch.chdir(tmp_path)
+        dac_costing_summary(model.fs.unit, export=True)
+
+        df = pd.read_csv(tmp_path / "unit_summary_costing.csv", index_col=0)
+        assert df.loc["Capture cost [$/tonne CO2]", "Value"] == pytest.approx(
+            value(model.fs.costing.cost_of_capture) * 1e6
+        )
 
 
 @pytest.mark.integration
