@@ -2886,8 +2886,11 @@ def test_OM_costing():
     )
     m.fs.solvent_rate.fix()
 
-    resources = ["natural_gas", "solvent"]
-    rates = [m.fs.NG_rate, m.fs.solvent_rate]
+    m.fs.electricity = pyo.Var(m.fs.time, initialize=1, units=pyunits.MW)
+    m.fs.electricity.fix()
+
+    resources = ["natural_gas", "solvent", "electricity"]
+    rates = [m.fs.NG_rate, m.fs.solvent_rate, m.fs.electricity]
     prices = {"solvent": 500 * pyunits.USD_2018 / pyunits.ton}
 
     m.fs.costing.build_process_costs(
@@ -2920,6 +2923,6 @@ def test_OM_costing():
         pyo.value(m.fs.costing.total_fixed_OM_cost)
     )
 
-    assert pytest.approx(182.367, abs=0.1) == (
+    assert pytest.approx(182.98, abs=0.1) == (
         pyo.value(m.fs.costing.total_variable_OM_cost[0])
     )

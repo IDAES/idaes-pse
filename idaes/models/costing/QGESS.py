@@ -4239,8 +4239,6 @@ class QGESSCostingData(FlowsheetCostingBlockData):
         if hasattr(self, "total_TPC"):
             var_dict["Plant Cost Units"] = str(pyunits.get_units(self.total_TPC))
             var_dict["Total TPC [$MM]"] = value(self.total_TPC)
-        elif hasattr(self, "npv"):
-            var_dict["Plant Cost Units"] = str(pyunits.get_units(self.npv))
 
         if hasattr(self, "total_BEC"):
             var_dict["    Total Bare Erected Cost [$MM]"] = value(self.total_BEC)
@@ -4349,10 +4347,13 @@ class QGESSCostingData(FlowsheetCostingBlockData):
 
         if hasattr(self, "variable_operating_costs"):
 
-            if (0, "power") in self.variable_operating_costs.id_index_map().values():
+            if (
+                0,
+                "electricity",
+            ) in self.variable_operating_costs.id_index_map().values():
 
-                var_dict["    Total Variable Power Cost [$MM/year]"] = value(
-                    self.variable_operating_costs[0, "power"]
+                var_dict["    Total Variable Electricity Cost [$MM/year]"] = value(
+                    self.variable_operating_costs[0, "electricity"]
                 )
 
             if hasattr(self, "additional_waste_cost"):

@@ -2105,3 +2105,49 @@ class TestQGESSBuildProcessCosts(object):
             m.fs.costing.build_process_costs(
                 CO2_capture_rate=1 * pyunits.kg,
             )
+
+    @pytest.mark.unit
+    def test_variableOM_resourcenotinpricelist(self):
+        m = pyo.ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=True, time_units=pyunits.s)
+        m.fs.costing = QGESSCosting(
+            tech=1,
+            has_variable_OM=True,
+        )
+
+        m.fs.feedstock = pyo.Var(initialize=500, units=pyunits.ton / pyunits.hr)
+        m.fs.feedstock.fix()
+
+        m.fs.H2O = pyo.Var(
+            m.fs.time, initialize=1000, units=pyunits.gallon / pyunits.hr
+        )
+        m.fs.H2O.fix()
+
+        with pytest.raises(
+            AttributeError,
+            match=re.escape(
+                "A resource was included that does not contain a price. Prices"
+                " exist for the following resources: ['natural_gas', 'coal', 'water',"
+                " 'water_treatment_chemicals', 'ammonia', 'SCR_catalyst', 'triethylene_glycol',"
+                " 'SCR_catalyst_waste', 'triethylene_glycol_waste', 'amine_purification_unit_waste',"
+                " 'thermal_reclaimer_unit_waste', 'PSA_adsorbent', 'amine_entrainer',"
+                " 'electricity', 'reactive_membrane_replacement', 'PSA_adsorbent_waste_disposal',"
+                " 'nonhazardous_waste_disposal', 'cooling_water', 'chilled_water',"
+                " 'lp_heating_steam', 'mp_heating_steam', 'hp_heating_steam', 'sulfolane_entrainer',"
+                " 'ZnO_sulfur_guard_catalyst', 'prereformer_catalyst', 'reformer_catalyst',"
+                " 'ZnO_sulfur_guard_catalyst_waste_disposal', 'prereformer_catalyst_waste_disposal',"
+                " 'reformer_catalyst_waste_disposal']"
+            ),
+        ):
+            m.fs.costing.build_process_costs(
+                pure_product_output_rates={
+                    "Sc2O3": 1.9 * pyunits.kg / pyunits.hr,
+                },
+                mixed_product_output_rates={
+                    "Sc2O3": 0.00143 * pyunits.kg / pyunits.hr,
+                },
+                feedstock_rate=m.fs.feedstock,
+                resources={
+                    "H2O": m.fs.H2O,
+                },
+            )
