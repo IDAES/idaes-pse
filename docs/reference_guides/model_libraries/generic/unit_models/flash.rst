@@ -1,7 +1,7 @@
 Flash Unit
 ==========
 
-The IDAES Flash model represents a unit operation where a single stream undergoes a flash separation into two phases. The Flash model supports multiple types of flash operations, including pressure changes and addition or removal of heat.
+The IDAES Flash model represents a unit operation where a single stream undergoes a flash separation into separate phases. The Flash model supports multiple types of flash operations, including pressure changes and addition or removal of heat.
 
 Degrees of Freedom
 ------------------
@@ -18,7 +18,9 @@ Note: When setting the outlet temperature of a Flash unit, it is best to set con
 Model Structure
 ---------------
 
-The core Flash unit model consists of a single ControlVolume0DBlock (named control_volume) with one Inlet Port (named inlet) connected to a Separator unit model with two outlet Ports named 'vap_outlet' and 'liq_outlet'. The Flash model utilizes the separator unit model in IDAES to split the outlets by phase flows to the liquid and vapor outlets respectively.
+The core Flash unit model consists of a single ControlVolume0DBlock (named control_volume) with one Inlet Port (named inlet) connected to a Separator unit model with two outlet Ports named 'vap_outlet' and 'liq_outlet' by default. The Flash model utilizes the separator unit model in IDAES to split the outlets by phase flows to the liquid and vapor outlets respectively.
+
+For a property package with additional phases or custom outlet names, set `phase_outlet_map` to a dictionary mapping every phase to an outlet name, for example `{"Vap": "vap_outlet", "Liq": "liq_outlet", "Sol": "sol_outlet"}`. Ideal separation requires one distinct outlet per phase.
 
 The Separator unit model supports both direct splitting of state variables and writing of full splitting constraints via the `ideal_separation` construction argument. Full details on the Separator unit model can be found in the documentation for that unit. To support direct splitting, the property package must use one of a specified set of state variables and support a certain set of property calacuations, as outlined in the table below.
 
@@ -70,19 +72,34 @@ has_heat_transfer         True
 has_pressure_change       True
 ========================= =================
 
-Finally, Flash units also have the following arguments which are passed to the Separator block for determining how to split to two-phase mixture.
+Finally, Flash units also have the following arguments for configuring the Separator block to split the outlet mixture.
 
-=================== =================
+=================== =====================================
 Argument            Default Value
-=================== =================
+=================== =====================================
 ideal_separation    True
+phase_outlet_map    None
 energy_split_basis  EnergySplittingType.equal_temperature
-=================== =================
+=================== =====================================
 
 Additional Constraints
 ----------------------
 
-Flash units write no additional Constraints beyond those written by the ControlVolume0DBlock and the Separator block.
+When `ideal_separation` is True, Flash units write no additional Constraints beyond those written by the ControlVolume0DBlock and the Separator block.
+
+When `ideal_separation` is False, Flash adds `split_fraction_eq` to fix phase routing:
+
+* If `phase_outlet_map` is None:
+
+`split_fraction_eq(t, o)`:
+
+.. math:: \phi_{t, o, o} = 1
+
+* If `phase_outlet_map` is specified, for every outlet `o` to which phase `p` is not mapped (with the Separator's sum constraint routing each phase to its mapped outlet):
+
+`split_fraction_eq(t, o, p)`:
+
+.. math:: \phi_{t, o, p} = 0
 
 Variables
 ---------

@@ -32,6 +32,7 @@ from idaes.core import (
     MaterialBalanceType,
     EnergyBalanceType,
     MomentumBalanceType,
+    SolidPhase,
 )
 from idaes.models.unit_models.flash import EnergySplittingType, Flash, FlashScaler
 from idaes.models.properties.activity_coeff_models.BTX_activity_coeff_VLE import (
@@ -47,10 +48,12 @@ from idaes.models.properties.modular_properties.examples.BT_PR import (
     configuration as BT_PR_config,
 )
 from idaes.core.util.model_statistics import (
+    degrees_of_freedom,
     number_variables,
     number_total_constraints,
     number_unused_variables,
 )
+from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.testing import PhysicalParameterTestBlock, initialization_tester
 from idaes.core.solvers import get_solver
 import idaes.core.util.scaling as iscale
@@ -81,7 +84,8 @@ def test_config():
     m.fs.unit = Flash(property_package=m.fs.properties)
 
     # Check unit config arguments
-    assert len(m.fs.unit.config) == 11
+    assert len(m.fs.unit.config) == 12
+    assert m.fs.unit.config.phase_outlet_map is None
 
     assert not m.fs.unit.config.dynamic
     assert not m.fs.unit.config.has_holdup
@@ -96,6 +100,103 @@ def test_config():
 
 
 # -----------------------------------------------------------------------------
+def _three_phase_flash(phase_outlet_map, ideal_separation):
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.params = PhysicalParameterTestBlock()
+    m.fs.params.Sol = SolidPhase()
+    m.fs.unit = Flash(
+        property_package=m.fs.params,
+        phase_outlet_map=phase_outlet_map,
+        ideal_separation=ideal_separation,
+    )
+    return m
+
+
+def _assert_zero_split_fractions(flash, excluded):
+    assert set(flash.split_fraction_eq) == {(0, o, p) for o, p in excluded}
+    for index, con in flash.split_fraction_eq.items():
+        assert con.equality is True
+        assert value(con.lower) == value(con.upper) == 0
+        assert con.body is flash.split.split_fraction[index]
+
+
+@pytest.mark.unit
+def test_three_phase_ideal_routing():
+    outlets = {"p1": "gas", "p2": "liquid", "Sol": "crystals"}
+    m = _three_phase_flash(outlets, True)
+    flash = m.fs.unit
+    state = flash.control_volume.properties_out[0]
+    for i, (phase, name) in enumerate(outlets.items(), start=1):
+        port = getattr(flash, name)
+        state.flow_mol_phase_comp[phase, "c1"].set_value(i)
+        assert value(port.component_flow_phase[0, phase, "c1"]) == i
+        for other in set(outlets) - {phase}:
+            assert value(port.component_flow_phase[0, other, "c1"]) < 1e-6
+    assert list(flash._get_stream_table_contents()) == [
+        "Units",
+        "Inlet",
+        *outlets.values(),
+    ]
+    flash.report()
+
+
+@pytest.mark.unit
+def test_three_phase_non_ideal_routing():
+    outlets = {"p1": "gas", "p2": "liquid", "Sol": "crystals"}
+    m = _three_phase_flash(outlets, False)
+    flash = m.fs.unit
+    _assert_zero_split_fractions(
+        flash,
+        [
+            ("liquid", "p1"),
+            ("crystals", "p1"),
+            ("gas", "p2"),
+            ("crystals", "p2"),
+            ("gas", "Sol"),
+            ("liquid", "Sol"),
+        ],
+    )
+    assert list(flash._get_stream_table_contents()) == [
+        "Units",
+        "Inlet",
+        *outlets.values(),
+    ]
+    flash.report()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ideal", [True, False])
+@pytest.mark.parametrize(
+    "outlets",
+    [
+        {"p1": "gas", "p2": "liquid"},
+        {"p1": "gas", "p2": "liquid", "foo": "crystals"},
+        {"p1": "gas", "p2": "liquid", "Sol": "crystals", "foo": "other"},
+    ],
+    ids=["incomplete", "unknown_in_place_of_phase", "unknown_extra"],
+)
+def test_invalid_phase_outlet_map(outlets, ideal):
+    with pytest.raises(ConfigurationError, match="every phase"):
+        _three_phase_flash(outlets, ideal)
+
+
+@pytest.mark.unit
+def test_shared_outlet_rejected_for_ideal_separation():
+    outlets = {"p1": "gas", "p2": "slurry", "Sol": "slurry"}
+    with pytest.raises(ConfigurationError, match="Cannot perform ideal separation"):
+        _three_phase_flash(outlets, True)
+
+
+@pytest.mark.unit
+def test_shared_outlet_merges_phases():
+    m = _three_phase_flash({"p1": "gas", "p2": "slurry", "Sol": "slurry"}, False)
+    assert list(m.fs.unit.split.outlet_idx) == ["gas", "slurry"]
+    _assert_zero_split_fractions(
+        m.fs.unit, [("slurry", "p1"), ("gas", "p2"), ("gas", "Sol")]
+    )
+
+
 @pytest.mark.unit
 def test_legacy_scaling():
     m = ConcreteModel()
@@ -747,6 +848,94 @@ class TestIAPWS(object):
             )
             <= 1e-6
         )
+
+    @pytest.mark.solver
+    @pytest.mark.skipif(solver is None, reason="Solver not available")
+    @pytest.mark.component
+    def test_numerical_issues(self, iapws):
+        dt = DiagnosticsToolbox(iapws)
+        dt.assert_no_numerical_warnings()
+
+
+# -----------------------------------------------------------------------------
+@pytest.mark.iapws
+@pytest.mark.skipif(not iapws95.iapws95_available(), reason="IAPWS not available")
+class TestIAPWSPhaseOutletMap(object):
+    @pytest.fixture(scope="class")
+    def iapws(self):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=False)
+
+        m.fs.properties = iapws95.Iapws95ParameterBlock(
+            phase_presentation=iapws95.PhaseType.LG
+        )
+
+        m.fs.unit = Flash(
+            property_package=m.fs.properties,
+            ideal_separation=False,
+            phase_outlet_map={"Vap": "steam", "Liq": "water"},
+            energy_split_basis=EnergySplittingType.enthalpy_split,
+        )
+
+        m.fs.unit.inlet.flow_mol.fix(100)
+        m.fs.unit.inlet.enth_mol.fix(24000)
+        m.fs.unit.inlet.pressure.fix(101325)
+
+        m.fs.unit.heat_duty.fix(0)
+        m.fs.unit.deltaP.fix(0)
+
+        return m
+
+    @pytest.mark.build
+    @pytest.mark.unit
+    def test_build(self, iapws):
+        assert hasattr(iapws.fs.unit, "steam")
+        assert hasattr(iapws.fs.unit, "water")
+        assert not hasattr(iapws.fs.unit, "vap_outlet")
+        assert not hasattr(iapws.fs.unit, "liq_outlet")
+        assert degrees_of_freedom(iapws) == 0
+
+    @pytest.mark.component
+    def test_structural_issues(self, iapws):
+        dt = DiagnosticsToolbox(iapws)
+        dt.assert_no_structural_warnings()
+
+    @pytest.mark.ui
+    @pytest.mark.unit
+    def test_get_stream_table_contents(self, iapws):
+        stable = iapws.fs.unit._get_stream_table_contents()
+        assert list(stable.columns) == ["Units", "Inlet", "steam", "water"]
+
+    @pytest.mark.solver
+    @pytest.mark.skipif(solver is None, reason="Solver not available")
+    @pytest.mark.component
+    def test_initialize(self, iapws):
+        initialization_tester(iapws)
+
+    @pytest.mark.solver
+    @pytest.mark.skipif(solver is None, reason="Solver not available")
+    @pytest.mark.component
+    def test_solve(self, iapws):
+        results = solver.solve(iapws)
+
+        # Check for optimal solution
+        assert check_optimal_termination(results)
+
+    @pytest.mark.solver
+    @pytest.mark.skipif(solver is None, reason="Solver not available")
+    @pytest.mark.component
+    def test_solution(self, iapws):
+        assert pytest.approx(101325.0, abs=1e3) == value(
+            iapws.fs.unit.steam.pressure[0]
+        )
+        assert pytest.approx(48200, abs=1e3) == value(iapws.fs.unit.steam.enth_mol[0])
+        assert pytest.approx(40.467, abs=1e-3) == value(iapws.fs.unit.steam.flow_mol[0])
+
+        assert pytest.approx(101325.0, abs=1e3) == value(
+            iapws.fs.unit.water.pressure[0]
+        )
+        assert pytest.approx(7549.4, abs=1) == value(iapws.fs.unit.water.enth_mol[0])
+        assert pytest.approx(59.532, abs=1e-3) == value(iapws.fs.unit.water.flow_mol[0])
 
     @pytest.mark.solver
     @pytest.mark.skipif(solver is None, reason="Solver not available")

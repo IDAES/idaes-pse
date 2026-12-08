@@ -41,6 +41,7 @@ from idaes.models.unit_models.separator import (
 )
 
 from idaes.core.util.config import is_physical_parameter_block
+from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.units_of_measurement import report_quantity
 
 __author__ = "Andrew Lee, Jaffer Ghouse, Douglas Allan"
@@ -210,6 +211,23 @@ has_phase_equilibrium = True,
         ),
     )
     CONFIG.declare(
+        "phase_outlet_map",
+        ConfigValue(
+            default=None,
+            domain=dict,
+            description="Map of phases to outlet names",
+            doc="""Dictionary mapping each phase in the property package to the
+name of the outlet it leaves through. Ideal separation requires a distinct
+outlet for each phase,
+**default** - None.
+**Valid values:** {
+**None** - vapor phases leave through vap_outlet and all other phases through
+liq_outlet,
+**dict** - keys of phase names and values of outlet names,
+e.g. {"Vap": "vap_outlet", "Liq": "liq_outlet", "Sol": "sol_outlet"}.}""",
+        ),
+    )
+    CONFIG.declare(
         "has_heat_transfer",
         ConfigValue(
             default=True,
@@ -302,20 +320,27 @@ see property package for documentation.}""",
         # Add Ports
         self.add_inlet_port()
 
-        split_map = {}
-        for p in self.control_volume.properties_in.phase_list:
-            p_obj = self.control_volume.properties_in.params.get_phase(p)
-            if p_obj.is_vapor_phase():
-                # Vapor leaves through Vap outlet
-                split_map[p] = "Vap"
-            else:
-                # All other phases leave through Liq outlet
-                split_map[p] = "Liq"
+        phases = self.control_volume.properties_in.phase_list
+        split_map = self.config.phase_outlet_map
+        if split_map is None:
+            params = self.control_volume.properties_in.params
+            split_map = {
+                p: "Vap" if params.get_phase(p).is_vapor_phase() else "Liq"
+                for p in phases
+            }
+            outlet_list = ["Vap", "Liq"]
+        else:
+            if set(split_map) != set(phases):
+                raise ConfigurationError(
+                    f"{self.name} phase_outlet_map must specify an outlet for every "
+                    f"phase in {list(phases)}."
+                )
+            outlet_list = list(dict.fromkeys(split_map.values()))
 
         self.split = Separator(
             property_package=self.config.property_package,
             property_package_args=self.config.property_package_args,
-            outlet_list=["Vap", "Liq"],
+            outlet_list=outlet_list,
             split_basis=SplittingType.phaseFlow,
             ideal_separation=self.config.ideal_separation,
             ideal_split_map=split_map,
@@ -324,16 +349,33 @@ see property package for documentation.}""",
             energy_split_basis=self.config.energy_split_basis,
         )
         if not self.config.ideal_separation:
+            if self.config.phase_outlet_map is None:
 
-            def split_frac_rule(b, t, o):
-                return b.split.split_fraction[t, o, o] == 1
+                def split_frac_rule(b, t, o):
+                    return b.split.split_fraction[t, o, o] == 1
 
-            self.split_fraction_eq = Constraint(
-                self.flowsheet().time, self.split.outlet_idx, rule=split_frac_rule
-            )
+                self.split_fraction_eq = Constraint(
+                    self.flowsheet().time, self.split.outlet_idx, rule=split_frac_rule
+                )
+            else:
+                # The sum constraint sends each phase to its mapped outlet.
+                excluded = [
+                    (o, p) for o in outlet_list for p in phases if o != split_map[p]
+                ]
 
-        self.vap_outlet = Port(extends=self.split.Vap)
-        self.liq_outlet = Port(extends=self.split.Liq)
+                def split_frac_rule(b, t, o, p):
+                    return b.split.split_fraction[t, o, p] == 0
+
+                self.split_fraction_eq = Constraint(
+                    self.flowsheet().time, excluded, rule=split_frac_rule
+                )
+
+        if self.config.phase_outlet_map is None:
+            self.vap_outlet = Port(extends=self.split.Vap)
+            self.liq_outlet = Port(extends=self.split.Liq)
+        else:
+            for o in outlet_list:
+                self.add_component(o, Port(extends=getattr(self.split, o)))
 
         # Add references
         if (
@@ -364,11 +406,18 @@ see property package for documentation.}""",
             # If using ideal separation, build the stream table from Ports so that
             # all streams use the same naming convention (avoids mismatches with
             # define_display_vars() across property packages).
-            for n, port_obj in {
-                "Inlet": self.inlet,
-                "Vapor Outlet": self.vap_outlet,
-                "Liquid Outlet": self.liq_outlet,
-            }.items():
+            if self.config.phase_outlet_map is None:
+                ports = {
+                    "Inlet": self.inlet,
+                    "Vapor Outlet": self.vap_outlet,
+                    "Liquid Outlet": self.liq_outlet,
+                }
+            else:
+                ports = {"Inlet": self.inlet}
+                for o in self.split.config.outlet_list:
+                    ports[o] = getattr(self, o)
+
+            for n, port_obj in ports.items():
                 stream_attributes[n] = {}
 
                 for k in port_obj.vars:
@@ -388,11 +437,16 @@ see property package for documentation.}""",
         else:
             # If not using ideal separation, we can get outlet state directly
             # from the state blocks
-            sblocks = {
-                "Inlet": self.control_volume.properties_in,
-                "Vapor Outlet": self.split.Vap_state,
-                "Liquid Outlet": self.split.Liq_state,
-            }
+            if self.config.phase_outlet_map is None:
+                sblocks = {
+                    "Inlet": self.control_volume.properties_in,
+                    "Vapor Outlet": self.split.Vap_state,
+                    "Liquid Outlet": self.split.Liq_state,
+                }
+            else:
+                sblocks = {"Inlet": self.control_volume.properties_in}
+                for o in self.split.config.outlet_list:
+                    sblocks[o] = getattr(self.split, o + "_state")
 
             for n, v in sblocks.items():
                 dvars = v[time_point].define_display_vars()
