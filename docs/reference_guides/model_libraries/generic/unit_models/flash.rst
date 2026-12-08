@@ -21,6 +21,10 @@ Model Structure
 The core Flash unit model consists of a single ControlVolume0DBlock (named control_volume) with one Inlet Port (named inlet) connected to a Separator unit model with two outlet Ports named 'vap_outlet' and 'liq_outlet' by default. The Flash model utilizes the separator unit model in IDAES to split the outlets by phase flows to the liquid and vapor outlets respectively.
 
 For a property package with additional phases or custom outlet names, set `phase_outlet_map` to a dictionary mapping every phase to an outlet name, for example `{"Vap": "vap_outlet", "Liq": "liq_outlet", "Sol": "sol_outlet"}`. Ideal separation requires one distinct outlet per phase.
+Outlet names must be valid Python identifiers that do not start with an underscore
+or match a Python keyword. Flash attribute names (such as ``heat_duty`` and
+``split``) and the stream-table labels ``Inlet`` and ``Units`` are reserved.
+The stream-table labels are reserved regardless of case.
 
 The Separator unit model supports both direct splitting of state variables and writing of full splitting constraints via the `ideal_separation` construction argument. Full details on the Separator unit model can be found in the documentation for that unit. To support direct splitting, the property package must use one of a specified set of state variables and support a certain set of property calacuations, as outlined in the table below.
 

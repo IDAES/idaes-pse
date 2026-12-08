@@ -182,6 +182,32 @@ def test_invalid_phase_outlet_map(outlets, ideal):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "outlet",
+    [
+        "",
+        "_gas",
+        "gas-outlet",
+        "class",
+        [],
+        "heat_duty",
+        "deltaP",
+        "split",
+        "split_fraction_eq",
+        "control_volume",
+        "config",
+        "inlet",
+        "Inlet",
+        "Units",
+        "uNiTs",
+    ],
+)
+def test_invalid_phase_outlet_name(outlet):
+    with pytest.raises(ConfigurationError, match="phase_outlet_map outlet name"):
+        _three_phase_flash({"p1": outlet, "p2": "liquid", "Sol": "crystals"}, True)
+
+
+@pytest.mark.unit
 def test_shared_outlet_rejected_for_ideal_separation():
     outlets = {"p1": "gas", "p2": "slurry", "Sol": "slurry"}
     with pytest.raises(ConfigurationError, match="Cannot perform ideal separation"):

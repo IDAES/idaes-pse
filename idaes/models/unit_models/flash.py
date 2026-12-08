@@ -15,6 +15,7 @@ Standard IDAES flash model.
 """
 
 # Import Python libraries
+from keyword import iskeyword
 import logging
 from pandas import DataFrame
 
@@ -218,7 +219,9 @@ has_phase_equilibrium = True,
             description="Map of phases to outlet names",
             doc="""Dictionary mapping each phase in the property package to the
 name of the outlet it leaves through. Ideal separation requires a distinct
-outlet for each phase,
+outlet for each phase. Outlet names must be valid Python identifiers that
+do not start with an underscore or match a Python keyword, a Flash attribute,
+or the stream-table labels Inlet and Units (case-insensitive),
 **default** - None.
 **Valid values:** {
 **None** - vapor phases leave through vap_outlet and all other phases through
@@ -335,6 +338,29 @@ see property package for documentation.}""",
                     f"{self.name} phase_outlet_map must specify an outlet for every "
                     f"phase in {list(phases)}."
                 )
+            reserved = {"split", "split_fraction_eq", "heat_duty", "deltaP"}
+            for name in split_map.values():
+                if (
+                    not isinstance(name, str)
+                    or not name.isidentifier()
+                    or name.startswith("_")
+                    or iskeyword(name)
+                ):
+                    raise ConfigurationError(
+                        f"{self.name} phase_outlet_map outlet name {name!r} must be "
+                        "a Python identifier that does not start with an underscore "
+                        "or match a Python keyword."
+                    )
+                if name in reserved or hasattr(self, name):
+                    raise ConfigurationError(
+                        f"{self.name} phase_outlet_map outlet name {name!r} conflicts "
+                        "with a Flash attribute. Choose a different outlet name."
+                    )
+                if name.title() in {"Inlet", "Units"}:
+                    raise ConfigurationError(
+                        f"{self.name} phase_outlet_map outlet name {name!r} conflicts "
+                        "with a stream-table label. Choose a different outlet name."
+                    )
             outlet_list = list(dict.fromkeys(split_map.values()))
 
         self.split = Separator(
