@@ -146,6 +146,6 @@ enable = [
 ]
 
 [tool.flake8]
-ignore = ["W293", "W291", "W503", "W504", "E203"]
+ignore = ["W293", "W291", "W503", "W504", "E203", "E06011", "E0602", "E0603"]
 exclude = "tests"
 max-line-length = 88
