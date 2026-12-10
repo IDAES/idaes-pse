@@ -186,7 +186,7 @@ class TestApparentTrueProperties:
     # species basis the state variables use. They read the species list and
     # molecular weights of their own basis, not those of the state basis.
     @pytest.fixture(scope="class", params=[StateIndex.true, StateIndex.apparent])
-    def state(self, request):
+    def model(self, request):
         # Build new dicts for the levels that change, so the shared example
         # configuration stays as it is for the other tests
         config = {
@@ -215,15 +215,12 @@ class TestApparentTrueProperties:
             for j, v in mole_frac.items():
                 x["Liq", j].set_value(v)
 
-        # Yield rather than return so m stays referenced until teardown.
-        # Blocks only hold weak references to their parents, so if m were
-        # garbage collected, properties built on demand would never be
-        # constructed.
-        yield state
+        return m
 
     @pytest.mark.unit
     @pytest.mark.parametrize("basis", ["apparent", "true"])
-    def test_mass_frac(self, state, basis):
+    def test_mass_frac(self, model, basis):
+        state = model.state[1]
         x = MOLE_FRAC[basis]
         total = sum(MW[k] * x[k] for k in x)
         mass_frac = getattr(state, f"mass_frac_phase_comp_{basis}")
@@ -237,7 +234,8 @@ class TestApparentTrueProperties:
 
     @pytest.mark.unit
     @pytest.mark.parametrize("basis", ["apparent", "true"])
-    def test_molality(self, state, basis):
+    def test_molality(self, model, basis):
+        state = model.state[1]
         x = MOLE_FRAC[basis]
         molality = getattr(state, f"molality_phase_comp_{basis}")
         assert set(j for _, j in molality) == set(x)
@@ -249,7 +247,8 @@ class TestApparentTrueProperties:
 
     @pytest.mark.unit
     @pytest.mark.parametrize("basis", ["apparent", "true"])
-    def test_pressure(self, state, basis):
+    def test_pressure(self, model, basis):
+        state = model.state[1]
         x = MOLE_FRAC[basis]
         pressure = getattr(state, f"pressure_phase_comp_{basis}")
         assert set(j for _, j in pressure) == set(x)
