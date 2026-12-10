@@ -215,7 +215,11 @@ class TestApparentTrueProperties:
             for j, v in mole_frac.items():
                 x["Liq", j].set_value(v)
 
-        return state
+        # Yield rather than return so m stays referenced until teardown.
+        # Blocks only hold weak references to their parents, so if m were
+        # garbage collected, properties built on demand would never be
+        # constructed.
+        yield state
 
     @pytest.mark.unit
     @pytest.mark.parametrize("basis", ["apparent", "true"])
