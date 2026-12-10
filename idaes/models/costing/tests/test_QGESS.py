@@ -1030,10 +1030,10 @@ class TestQGESSBuildProcessCosts(object):
         m.fs.chemicals = pyo.Var(m.fs.time, initialize=1, units=pyunits.kg / pyunits.s)
         m.fs.chemicals.fix()
 
-        m.fs.nonharzardous_waste_disposal = pyo.Var(
+        m.fs.nonhazardous_waste_disposal = pyo.Var(
             m.fs.time, initialize=1, units=pyunits.kg / pyunits.s
         )
-        m.fs.nonharzardous_waste_disposal.fix()
+        m.fs.nonhazardous_waste_disposal.fix()
 
         m.fs.pure_product = pyo.Var(
             m.fs.time, initialize=1, units=pyunits.kg / pyunits.s
@@ -1074,8 +1074,8 @@ class TestQGESSBuildProcessCosts(object):
                 "water": m.fs.water,
                 "chemicals1": m.fs.chemicals,
                 "chemicals2": m.fs.chemicals,
-                "waste1": m.fs.nonharzardous_waste_disposal,
-                "waste2": m.fs.nonharzardous_waste_disposal,
+                "waste1": m.fs.nonhazardous_waste_disposal,
+                "waste2": m.fs.nonhazardous_waste_disposal,
             },  # for annual OPEX costs
             resource_prices={
                 "coal1": 1 * pyunits.USD_2018 / pyunits.tonne,
@@ -1256,10 +1256,10 @@ class TestQGESSBuildProcessCosts(object):
             )
             m.fs.chemicals.fix()
 
-            m.fs.nonharzardous_waste_disposal = pyo.Var(
+            m.fs.nonhazardous_waste_disposal = pyo.Var(
                 m.fs.time, initialize=1, units=pyunits.kg / pyunits.s
             )
-            m.fs.nonharzardous_waste_disposal.fix()
+            m.fs.nonhazardous_waste_disposal.fix()
 
             m.fs.pure_product = pyo.Var(
                 m.fs.time, initialize=1, units=pyunits.kg / pyunits.s
@@ -1299,8 +1299,8 @@ class TestQGESSBuildProcessCosts(object):
                     "water": m.fs.water,
                     "chemicals1": m.fs.chemicals,
                     "chemicals2": m.fs.chemicals,
-                    "waste1": m.fs.nonharzardous_waste_disposal,
-                    "waste2": m.fs.nonharzardous_waste_disposal,
+                    "waste1": m.fs.nonhazardous_waste_disposal,
+                    "waste2": m.fs.nonhazardous_waste_disposal,
                 },  # for annual OPEX costs
                 resource_prices={
                     "coal1": 1 * pyunits.USD_2018 / pyunits.tonne,
@@ -1966,12 +1966,12 @@ class TestQGESSBuildProcessCosts(object):
         with pytest.raises(
             UnitsError,
             match=re.escape(
-                "The argument production_rate was passed with the units kg**2/s "
-                "with dimensions [mass] ** 2 / [time]. Please ensure that the production rate has units of valid_units/time."
+                "The argument production_rate was passed with the units kg "
+                "with dimensions [mass]. Please ensure that the production rate has units of valid_units/time."
             ),
         ):
             m.fs.costing.build_process_costs(
-                production_rate=1 * pyunits.kg**2 / pyunits.s,
+                production_rate=1 * pyunits.kg,
             )
 
     @pytest.mark.unit
@@ -2032,12 +2032,12 @@ class TestQGESSBuildProcessCosts(object):
         with pytest.raises(
             UnitsError,
             match=re.escape(
-                "The argument feedstock_rate was passed with the units kg**2/s "
-                "with dimensions [mass] ** 2 / [time]. Please ensure that the feedstock rate has units of valid_units/time."
+                "The argument feedstock_rate was passed with the units kg "
+                "with dimensions [mass]. Please ensure that the feedstock rate has units of valid_units/time."
             ),
         ):
             m.fs.costing.build_process_costs(
-                feedstock_rate=1 * pyunits.kg**2 / pyunits.s,
+                feedstock_rate=1 * pyunits.kg,
             )
 
     @pytest.mark.unit
@@ -2098,10 +2098,56 @@ class TestQGESSBuildProcessCosts(object):
         with pytest.raises(
             UnitsError,
             match=re.escape(
-                "The argument CO2_capture_rate was passed with the units kg**2/s "
-                "with dimensions [mass] ** 2 / [time]. Please ensure that the CO2 capture rate has units of valid_units/time."
+                "The argument CO2_capture_rate was passed with the units kg "
+                "with dimensions [mass]. Please ensure that the CO2 capture rate has units of valid_units/time."
             ),
         ):
             m.fs.costing.build_process_costs(
-                CO2_capture_rate=1 * pyunits.kg**2 / pyunits.s,
+                CO2_capture_rate=1 * pyunits.kg,
+            )
+
+    @pytest.mark.unit
+    def test_variableOM_resourcenotinpricelist(self):
+        m = pyo.ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=True, time_units=pyunits.s)
+        m.fs.costing = QGESSCosting(
+            tech=1,
+            has_variable_OM=True,
+        )
+
+        m.fs.feedstock = pyo.Var(initialize=500, units=pyunits.ton / pyunits.hr)
+        m.fs.feedstock.fix()
+
+        m.fs.H2O = pyo.Var(
+            m.fs.time, initialize=1000, units=pyunits.gallon / pyunits.hr
+        )
+        m.fs.H2O.fix()
+
+        with pytest.raises(
+            AttributeError,
+            match=re.escape(
+                "A resource was included that does not contain a price. Prices"
+                " exist for the following resources: ['natural_gas', 'coal', 'water',"
+                " 'water_treatment_chemicals', 'ammonia', 'SCR_catalyst', 'triethylene_glycol',"
+                " 'SCR_catalyst_waste', 'triethylene_glycol_waste', 'amine_purification_unit_waste',"
+                " 'thermal_reclaimer_unit_waste', 'PSA_adsorbent', 'amine_entrainer',"
+                " 'electricity', 'reactive_membrane_replacement', 'PSA_adsorbent_waste_disposal',"
+                " 'nonhazardous_waste_disposal', 'cooling_water', 'chilled_water',"
+                " 'lp_heating_steam', 'mp_heating_steam', 'hp_heating_steam', 'sulfolane_entrainer',"
+                " 'ZnO_sulfur_guard_catalyst', 'prereformer_catalyst', 'reformer_catalyst',"
+                " 'ZnO_sulfur_guard_catalyst_waste_disposal', 'prereformer_catalyst_waste_disposal',"
+                " 'reformer_catalyst_waste_disposal']"
+            ),
+        ):
+            m.fs.costing.build_process_costs(
+                pure_product_output_rates={
+                    "Sc2O3": 1.9 * pyunits.kg / pyunits.hr,
+                },
+                mixed_product_output_rates={
+                    "Sc2O3": 0.00143 * pyunits.kg / pyunits.hr,
+                },
+                feedstock_rate=m.fs.feedstock,
+                resources={
+                    "H2O": m.fs.H2O,
+                },
             )
