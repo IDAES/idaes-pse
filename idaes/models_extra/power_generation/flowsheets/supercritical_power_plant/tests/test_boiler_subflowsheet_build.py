@@ -392,11 +392,11 @@ class _DataFrame:
 def test_pfd_result_uses_named_sides(built_boiler, monkeypatch):
     """
     This test checks what the boiler reporting code sends to the diagram, using sample/made-up values without
-    solving the boiler model or writing an SVG file. It supplies a sample flow value (36), captures what the code 
-    would send to the diagram (the tags and output filename result.svg), and checks that the output filename is 
-    correct, the sample flow goes under the right label (stream_F), and three expected flue-gas labels in the 
+    solving the boiler model or writing an SVG file. It supplies a sample flow value (36), captures what the code
+    would send to the diagram (the tags and output filename result.svg), and checks that the output filename is
+    correct, the sample flow goes under the right label (stream_F), and three expected flue-gas labels in the
     flowsheet are present (FG_2_RH_Fm, FG_PrSH_2_Mix_T, and FG_2_STACK_P).
-    
+
     The PFD tags are populated from the public side names.
     """
     rendered = {}
