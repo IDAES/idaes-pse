@@ -223,8 +223,18 @@ def test_pd_control():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("controller_type", [ControllerType.P, ControllerType.PD])
-def test_scaling_no_integral_action(controller_type):
+@pytest.mark.parametrize(
+    "controller_type, calculate_initial_integral",
+    [
+        (ControllerType.P, True),
+        (ControllerType.PD, True),
+        (ControllerType.PI, False),
+        (ControllerType.PI, True),
+        (ControllerType.PID, False),
+        (ControllerType.PID, True),
+    ],
+)
+def test_scaling(controller_type, calculate_initial_integral):
     m = ConcreteModel()
     nt = 3  # Three timepoints
     m.fs = FlowsheetBlock(dynamic=True, time_set=range(nt), time_units=pyunits.s)
@@ -236,6 +246,7 @@ def test_scaling_no_integral_action(controller_type):
         process_var=m.fs.process_var,
         manipulated_var=m.fs.manipulated_var,
         controller_type=controller_type,
+        calculate_initial_integral=calculate_initial_integral,
     )
 
     for t in m.fs.time:
@@ -243,6 +254,19 @@ def test_scaling_no_integral_action(controller_type):
         iscale.set_scaling_factor(m.fs.manipulated_var[t], 0.1)
 
     iscale.calculate_scaling_factors(m)
+
+    if (
+        controller_type in (ControllerType.PI, ControllerType.PID)
+        and calculate_initial_integral
+    ):
+        assert (
+            iscale.get_constraint_transform_applied_scaling_factor(
+                unit.initial_integral_error_eqn
+            )
+            == 0.1
+        )
+    else:
+        assert not hasattr(unit, "initial_integral_error_eqn")
 
     for t in m.fs.time:
         assert iscale.get_scaling_factor(unit.setpoint[t]) == 10
