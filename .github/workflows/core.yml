@@ -98,7 +98,7 @@ jobs:
           - win64
         include:
           - os: linux
-            runner-image: ubuntu-24.04
+            runner-image: ubuntu-26.04
           - os: win64
             runner-image: windows-2022
           - python-version: "3.12"
@@ -274,7 +274,7 @@ jobs:
 
   compat:
     name: Compatibility tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
 
