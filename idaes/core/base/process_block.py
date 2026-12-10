@@ -223,6 +223,8 @@ def declare_process_block_class(name, block_class=ProcessBlock, doc=""):
             {"__module__": cls.__module__, "_ComponentDataClass": cls, "__doc__": ds},
         )
         setattr(sys.modules[cls.__module__], name, c)
+        cls.__declared_name__ = name
+        cls.__declared_module__ = cls.__module__
 
         return cls
 
