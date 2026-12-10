@@ -13,7 +13,6 @@
     model_statistics
     phase_equilibria
     scaling
-    Structured flowsheets <structfs/structfs>
     tables
     tags
     utility_minimization
