@@ -35,10 +35,11 @@ Author: Andrew Lee
 
 import pytest
 
-from pyomo.environ import ConcreteModel, value
+from pyomo.environ import ConcreteModel, units as pyunits, value
 
 from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterBlock,
+    StateIndex,
 )
 from idaes.models.properties.modular_properties.examples.enrtl_H2O_NaCl_KCl import (
     configuration,
@@ -146,3 +147,111 @@ class TestSymmetric_0KCl:
             assert pytest.approx(g - OFFSET, rel=4e-2, abs=2e-2) == value(
                 model.state[1].Liq_log_gamma["Cl-"]
             )
+
+
+# Molecular weights for every species, so that both apparent and true
+# properties can be built (the example only gives one for water).
+# Sources:
+# - H2O: 18e-3 kg/mol, the value in the enrtl_H2O_NaCl_KCl example.
+# - Na, K and Cl: standard atomic weights from the IUPAC Commission on
+#   Isotopic Abundances and Atomic Weights (CIAAW), https://www.ciaaw.org,
+#   rounded to five significant figures: Na 22.990, K 39.098, Cl 35.453
+#   (35.453 lies inside the CIAAW interval for Cl, [35.446, 35.457]).
+# - Ions use the atomic weight of their element; the electron mass
+#   (5.5e-7 kg/mol) is too small to matter here.
+# - Salts are the sum of their ions: NaCl 22.990 + 35.453 = 58.443 and
+#   KCl 39.098 + 35.453 = 74.551.
+MW = {
+    "H2O": 18e-3,
+    "NaCl": 58.443e-3,
+    "KCl": 74.551e-3,
+    "Na+": 22.990e-3,
+    "K+": 39.098e-3,
+    "Cl-": 35.453e-3,
+}
+
+# Liquid phase mole fractions to set for each species basis. These are test
+# inputs chosen for this test, not measured data. Each set sums to 1 and the
+# true set is electrically neutral (Na+ + K+ = Cl-). The two sets are not
+# linked by dissociation, because each property is checked only against
+# mole fractions of its own basis.
+MOLE_FRAC = {
+    "apparent": {"H2O": 0.94, "NaCl": 0.04, "KCl": 0.02},
+    "true": {"H2O": 0.88, "Na+": 0.04, "K+": 0.02, "Cl-": 0.06},
+}
+
+
+class TestApparentTrueProperties:
+    # Apparent and true properties must build and be correct whichever
+    # species basis the state variables use. They read the species list and
+    # molecular weights of their own basis, not those of the state basis.
+    @pytest.fixture(scope="class", params=[StateIndex.true, StateIndex.apparent])
+    def model(self, request):
+        # Build new dicts for the levels that change, so the shared example
+        # configuration stays as it is for the other tests
+        config = {
+            **configuration,
+            "state_components": request.param,
+            "components": {
+                j: {
+                    **comp,
+                    "parameter_data": {
+                        **comp.get("parameter_data", {}),
+                        "mw": (MW[j], pyunits.kg / pyunits.mol),
+                    },
+                }
+                for j, comp in configuration["components"].items()
+            },
+        }
+
+        m = ConcreteModel()
+        m.params = GenericParameterBlock(**config)
+        m.state = m.params.build_state_block([1], defined_state=True)
+        state = m.state[1]
+
+        state.pressure.set_value(1e5)
+        for basis, mole_frac in MOLE_FRAC.items():
+            x = getattr(state, f"mole_frac_phase_comp_{basis}")
+            for j, v in mole_frac.items():
+                x["Liq", j].set_value(v)
+
+        return m
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("basis", ["apparent", "true"])
+    def test_mass_frac(self, model, basis):
+        state = model.state[1]
+        x = MOLE_FRAC[basis]
+        total = sum(MW[k] * x[k] for k in x)
+        mass_frac = getattr(state, f"mass_frac_phase_comp_{basis}")
+        assert set(j for _, j in mass_frac) == set(x)
+        for j in x:
+            assert pytest.approx(MW[j] * x[j] / total, rel=1e-8) == value(
+                mass_frac["Liq", j]
+            )
+        # The log form uses the same index, so it must build too
+        getattr(state, f"log_mass_frac_phase_comp_{basis}")
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("basis", ["apparent", "true"])
+    def test_molality(self, model, basis):
+        state = model.state[1]
+        x = MOLE_FRAC[basis]
+        molality = getattr(state, f"molality_phase_comp_{basis}")
+        assert set(j for _, j in molality) == set(x)
+        for j in x:
+            assert pytest.approx(x[j] / (MW["H2O"] * x["H2O"]), rel=1e-8) == value(
+                molality["Liq", j]
+            )
+        getattr(state, f"log_molality_phase_comp_{basis}")
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("basis", ["apparent", "true"])
+    def test_pressure(self, model, basis):
+        state = model.state[1]
+        x = MOLE_FRAC[basis]
+        pressure = getattr(state, f"pressure_phase_comp_{basis}")
+        assert set(j for _, j in pressure) == set(x)
+        for j in x:
+            assert pytest.approx(x[j] * 1e5, rel=1e-8) == value(pressure["Liq", j])
+        getattr(state, f"log_pressure_phase_comp_{basis}")
