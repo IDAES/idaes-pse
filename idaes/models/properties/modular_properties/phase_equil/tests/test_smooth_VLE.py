@@ -95,10 +95,10 @@ def frame():
 @pytest.mark.unit
 def test_build(frame):
     assert isinstance(frame.props[1].eps_1_Liq_Vap, Param)
-    assert value(frame.props[1].eps_1_Liq_Vap) == 1e-4
+    assert value(frame.props[1].eps_1_Liq_Vap) == 0.01
 
     assert isinstance(frame.props[1].eps_2_Liq_Vap, Param)
-    assert value(frame.props[1].eps_2_Liq_Vap) == 5e-6
+    assert value(frame.props[1].eps_2_Liq_Vap) == 0.0005
 
     assert isinstance(frame.props[1]._t1_Liq_Vap, Var)
 
