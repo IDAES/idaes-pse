@@ -223,15 +223,14 @@ def test_pd_control():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("calculate_initial_integral", [False, True])
 @pytest.mark.parametrize(
-    "controller_type, calculate_initial_integral",
+    "controller_type",
     [
-        (ControllerType.P, True),
-        (ControllerType.PD, True),
-        (ControllerType.PI, False),
-        (ControllerType.PI, True),
-        (ControllerType.PID, False),
-        (ControllerType.PID, True),
+        ControllerType.P,
+        ControllerType.PD,
+        ControllerType.PI,
+        ControllerType.PID,
     ],
 )
 def test_scaling(controller_type, calculate_initial_integral):
