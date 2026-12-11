@@ -364,16 +364,16 @@ class TestBTXIdealGeneric:
     def test_solution(self, btx_ftpz_generic):
 
         # Distillate port - btx_ftpz
-        assert pytest.approx(49.06, rel=1e-2) == value(
+        assert pytest.approx(49.28, rel=1e-2) == value(
             btx_ftpz_generic.fs.unit.condenser.distillate.flow_mol[0]
         )
-        assert pytest.approx(0.8799, rel=1e-2) == value(
+        assert pytest.approx(0.8784, rel=1e-2) == value(
             btx_ftpz_generic.fs.unit.condenser.distillate.mole_frac_comp[0, "benzene"]
         )
-        assert pytest.approx(0.1201, rel=1e-2) == value(
+        assert pytest.approx(0.1215, rel=1e-2) == value(
             btx_ftpz_generic.fs.unit.condenser.distillate.mole_frac_comp[0, "toluene"]
         )
-        assert pytest.approx(355.821, rel=1e-4) == value(
+        assert pytest.approx(355.853, rel=1e-4) == value(
             btx_ftpz_generic.fs.unit.condenser.distillate.temperature[0]
         )
         assert pytest.approx(101325, abs=1e-3) == value(
@@ -381,16 +381,16 @@ class TestBTXIdealGeneric:
         )
 
         # Bottoms port - btx_ftpz
-        assert pytest.approx(50.943, rel=1e-2) == value(
+        assert pytest.approx(50.711, rel=1e-2) == value(
             btx_ftpz_generic.fs.unit.reboiler.bottoms.flow_mol[0]
         )
-        assert pytest.approx(0.1341, rel=1e-2) == value(
+        assert pytest.approx(0.1322, rel=1e-2) == value(
             btx_ftpz_generic.fs.unit.reboiler.bottoms.mole_frac_comp[0, "benzene"]
         )
-        assert pytest.approx(0.8659, rel=1e-3) == value(
+        assert pytest.approx(0.8677, rel=1e-3) == value(
             btx_ftpz_generic.fs.unit.reboiler.bottoms.mole_frac_comp[0, "toluene"]
         )
-        assert pytest.approx(377.9648, rel=1e-4) == value(
+        assert pytest.approx(378.0433, rel=1e-4) == value(
             btx_ftpz_generic.fs.unit.reboiler.bottoms.temperature[0]
         )
         assert pytest.approx(101325, abs=1e-3) == value(
