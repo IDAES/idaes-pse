@@ -56,6 +56,11 @@ class HelmIsentropicCompressorScaler(CustomScalerBase):
     Base scaler for the HelmIsentropicCompressor
     """
 
+    DEFAULT_SCALING_FACTORS = {
+        "ratioP": 2 / 3,
+        "efficiency_isentropic": 1,
+    }
+
     def variable_scaling_routine(
         self, model, overwrite: bool = False, submodel_scalers: pyo.ComponentMap = None
     ):
@@ -78,12 +83,10 @@ class HelmIsentropicCompressorScaler(CustomScalerBase):
         )
 
         for t in model.flowsheet().time:
-            self.set_component_scaling_factor(
-                model.efficiency_isentropic[t], 1.5, overwrite=overwrite
+            self.scale_variable_by_default(
+                model.efficiency_isentropic[t], overwrite=overwrite
             )
-            self.set_component_scaling_factor(
-                model.ratioP[t], 1 / 3, overwrite=overwrite
-            )
+            self.scale_variable_by_default(model.ratioP[t], overwrite=overwrite)
 
             sf_F = self.get_scaling_factor(
                 model.control_volume.properties_out[t].flow_mol, default=1, warning=True

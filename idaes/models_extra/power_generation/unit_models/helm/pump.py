@@ -57,6 +57,11 @@ class HelmPumpScaler(CustomScalerBase):
     Scaler object for the HelmPump
     """
 
+    DEFAULT_SCALING_FACTORS = {
+        "ratioP": 2 / 3,
+        "efficiency_pump": 1,
+    }
+
     def variable_scaling_routine(
         self, model, overwrite: bool = False, submodel_scalers: pyo.ComponentMap = None
     ):
@@ -79,12 +84,10 @@ class HelmPumpScaler(CustomScalerBase):
         )
 
         for t in model.flowsheet().time:
-            self.set_component_scaling_factor(
-                model.efficiency_pump[t], 1, overwrite=overwrite
+            self.scale_variable_by_default(
+                model.efficiency_pump[t], overwrite=overwrite
             )
-            self.set_component_scaling_factor(
-                model.ratioP[t], 1 / 3, overwrite=overwrite
-            )
+            self.scale_variable_by_default(model.ratioP[t], overwrite=overwrite)
 
             sf_work = self.get_scaling_factor(
                 model.control_volume.work[t], default=1e-3, warning=True

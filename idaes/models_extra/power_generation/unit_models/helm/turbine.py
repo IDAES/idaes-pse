@@ -38,6 +38,8 @@ class HelmIsentropicTurbineScaler(CustomScalerBase):
     Scaler object for the HelmIsentropicTurbine
     """
 
+    DEFAULT_SCALING_FACTORS = {"efficiency_isentropic": 1, "ratioP": 3 / 2}
+
     def variable_scaling_routine(
         self, model, overwrite: bool = False, submodel_scalers: pyo.ComponentMap = None
     ):
@@ -60,15 +62,15 @@ class HelmIsentropicTurbineScaler(CustomScalerBase):
         )
 
         for t in model.flowsheet().time:
-            self.set_component_scaling_factor(
-                model.efficiency_isentropic[t], 1, overwrite=overwrite
+            self.scale_variable_by_default(
+                model.efficiency_isentropic[t], overwrite=overwrite
             )
-            self.set_component_scaling_factor(model.ratioP[t], 1.5, overwrite=overwrite)
+            self.scale_variable_by_default(model.ratioP[t], overwrite=overwrite)
 
             sf_F = self.get_scaling_factor(
                 model.control_volume.properties_in[t].flow_mol, default=1, warning=True
             )
-            # Compressor, so the stream should be in a vapor phase
+            # Turbine, so the stream should be in a vapor phase
             sf_H = self.get_scaling_factor(
                 model.control_volume.properties_in[t].enth_mol_phase["Vap"],
                 default=1e-4,
