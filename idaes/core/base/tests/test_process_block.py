@@ -141,3 +141,25 @@ class TestProcessBlock(object):
         assert value(m.b[4].y) == 7002
         assert m.b[2].parent_component().process_block_class() is MyBlock
         assert m.b.process_block_class() is MyBlock
+
+
+# Tests for 'special' attributes added by decorator
+# -Dan Gunter 12/2026
+
+
+@pytest.fixture
+def myblock():
+    return MyBlock()
+
+
+@pytest.mark.unit
+def test_process_block_declared_attrs_exist(myblock):
+    for special_attr in "declared_name", "declared_module":
+        dunder_attr = "__" + special_attr + "__"
+        assert hasattr(myblock, dunder_attr)
+
+
+@pytest.mark.unit
+def test_process_block_declared_attrs_values(myblock):
+    assert myblock.__declared_name__ == "MyBlock"
+    assert myblock.__declared_module__ == MyBlockData.__module__
