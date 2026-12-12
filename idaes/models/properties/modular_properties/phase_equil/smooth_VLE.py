@@ -101,7 +101,7 @@ class SmoothVLE(object):
             b.add_component(
                 "eps_1" + suffix,
                 Param(
-                    default=0.01,
+                    default=1e-4,
                     mutable=True,
                     doc="Smoothing parameter for Teq",
                     units=t_units,
@@ -123,7 +123,7 @@ class SmoothVLE(object):
             b.add_component(
                 "eps_2" + suffix,
                 Param(
-                    default=0.0005,
+                    default=5e-6,
                     mutable=True,
                     doc="Smoothing parameter for Teq",
                     units=t_units,
