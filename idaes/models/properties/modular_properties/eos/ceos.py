@@ -1174,6 +1174,11 @@ def _log_fug_coeff_phase_comp_eq(blk, p, j, pp):
         def Zeq(p):
             return expr_write.z_liq(eos=pobj._cubic_type, A=Aeq[pp, p], B=Beq[pp, p])
 
+    else:
+        raise BurntToast(
+            f"{blk.name}: cubic EoS requires a vapor or liquid phase; got {p}."
+        )
+
     return _log_fug_coeff_method(
         Aeq[pp, p],
         b[j],
@@ -1216,6 +1221,11 @@ def _log_fug_coeff_phase_comp(blk, p, j):
 
         def Z(p):
             return expr_write.z_liq(eos=pobj._cubic_type, A=A[p], B=B[p])
+
+    else:
+        raise BurntToast(
+            f"{blk.name}: cubic EoS requires a vapor or liquid phase; got {p}."
+        )
 
     return _log_fug_coeff_method(
         A[p], b[j], bm[p], B[p], delta[p, j], Z(p), pobj._cubic_type

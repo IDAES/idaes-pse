@@ -16,6 +16,8 @@ import pytest
 
 import pyomo.environ as pyo
 import idaes.core
+from idaes.core.scaling.util import jacobian_cond
+from idaes.core.util import DiagnosticsToolbox
 import idaes.models.unit_models as cmodels
 import idaes.models_extra.power_generation.unit_models.helm as hmodels
 from idaes.models.properties.general_helmholtz import helmholtz_available
@@ -47,8 +49,31 @@ def test_pump():
     m.fs.unit2.outlet.pressure[0].fix(Pout)
     m.fs.unit1.efficiency_pump.fix(eff)
     m.fs.unit2.efficiency_pump.fix(eff)
+
+    dt = DiagnosticsToolbox(m.fs.unit2)
+    dt.assert_no_structural_warnings(ignore_evaluation_errors=True)
+
+    helmholtz_scaler = m.fs.properties.default_state_scaler_class()
+    helmholtz_scaler.default_scaling_factors["flow_mol"] = 1e-4
+    m.fs.properties.default_state_scaler_object = helmholtz_scaler
+
+    generic_pump_scaler = m.fs.unit1.default_scaler()
+    generic_pump_scaler.scale_model(m.fs.unit1)
+
+    helm_pump_scaler = m.fs.unit2.default_scaler()
+    helm_pump_scaler.default_scaling_factors["ratioP"] = 0.5
+    helm_pump_scaler.scale_model(m.fs.unit2)
+
     m.fs.unit1.initialize()
     m.fs.unit2.initialize()
+
+    dt.assert_no_numerical_warnings()
+
+    assert jacobian_cond(m.fs.unit1, scaled=False) == pytest.approx(4.21702e5, rel=1e-3)
+    assert jacobian_cond(m.fs.unit1, scaled=True) == pytest.approx(1.0458e4, rel=1e-3)
+
+    assert jacobian_cond(m.fs.unit2, scaled=False) == pytest.approx(3.20007e5, rel=1e-3)
+    assert jacobian_cond(m.fs.unit2, scaled=True) == pytest.approx(30.907, rel=1e-3)
 
     assert pyo.value(m.fs.unit1.control_volume.work[0]) == pytest.approx(
         pyo.value(m.fs.unit2.control_volume.work[0]), rel=1e-7
@@ -86,8 +111,34 @@ def test_turbine():
     m.fs.unit2.outlet.pressure[0].fix(Pout)
     m.fs.unit1.efficiency_isentropic.fix(0.9)
     m.fs.unit2.efficiency_isentropic.fix(0.9)
+
+    dt = DiagnosticsToolbox(m.fs.unit2)
+    dt.assert_no_structural_warnings(ignore_evaluation_errors=True)
+
+    helmholtz_scaler = m.fs.properties.default_state_scaler_class()
+    helmholtz_scaler.default_scaling_factors["flow_mol"] = 1e-3
+    m.fs.properties.default_state_scaler_object = helmholtz_scaler
+
+    generic_turbine_scaler = m.fs.unit1.default_scaler()
+    generic_turbine_scaler.scale_model(m.fs.unit1)
+
+    helm_turbine_scaler = m.fs.unit2.default_scaler()
+    helm_turbine_scaler.scale_model(m.fs.unit2)
+
     m.fs.unit1.initialize()
     m.fs.unit2.initialize()
+
+    dt.assert_no_numerical_warnings()
+
+    assert jacobian_cond(m.fs.unit1, scaled=False) == pytest.approx(
+        6.28161e11, rel=1e-3
+    )
+    assert jacobian_cond(m.fs.unit1, scaled=True) == pytest.approx(7750.81, rel=1e-3)
+
+    assert jacobian_cond(m.fs.unit2, scaled=False) == pytest.approx(
+        5.09370e10, rel=1e-3
+    )
+    assert jacobian_cond(m.fs.unit2, scaled=True) == pytest.approx(2689.86, rel=1e-3)
 
     assert pyo.value(
         m.fs.unit1.control_volume.properties_out[0].temperature
@@ -126,8 +177,34 @@ def test_compressor():
     m.fs.unit2.outlet.pressure[0].fix(Pout)
     m.fs.unit1.efficiency_isentropic.fix(eff)
     m.fs.unit2.efficiency_isentropic.fix(eff)
+
+    dt = DiagnosticsToolbox(m.fs.unit2)
+    dt.assert_no_structural_warnings(ignore_evaluation_errors=True)
+
+    helmholtz_scaler = m.fs.properties.default_state_scaler_class()
+    helmholtz_scaler.default_scaling_factors["flow_mol"] = 1e-3
+    m.fs.properties.default_state_scaler_object = helmholtz_scaler
+
+    generic_compressor_scaler = m.fs.unit1.default_scaler()
+    generic_compressor_scaler.scale_model(m.fs.unit1)
+
+    helm_compressor_scaler = m.fs.unit2.default_scaler()
+    helm_compressor_scaler.scale_model(m.fs.unit2)
+
     m.fs.unit1.initialize()
     m.fs.unit2.initialize()
+
+    dt.assert_no_numerical_warnings()
+
+    assert jacobian_cond(m.fs.unit1, scaled=False) == pytest.approx(
+        4.56644e12, rel=1e-3
+    )
+    assert jacobian_cond(m.fs.unit1, scaled=True) == pytest.approx(2.73067e4, rel=1e-3)
+
+    assert jacobian_cond(m.fs.unit2, scaled=False) == pytest.approx(
+        1.41623e11, rel=1e-3
+    )
+    assert jacobian_cond(m.fs.unit2, scaled=True) == pytest.approx(4163.23, rel=1e-3)
 
     assert pyo.value(
         m.fs.unit1.control_volume.properties_out[0].temperature
@@ -165,8 +242,35 @@ def test_compressor_pump_compare():
     m.fs.unit2.outlet.pressure[0].fix(Pout)
     m.fs.unit2.efficiency_isentropic.fix(eff)
 
+    dt1 = DiagnosticsToolbox(m.fs.unit1)
+    dt1.assert_no_structural_warnings(ignore_evaluation_errors=True)
+
+    dt2 = DiagnosticsToolbox(m.fs.unit2)
+    dt2.assert_no_structural_warnings(ignore_evaluation_errors=True)
+
+    helmholtz_scaler = m.fs.properties.default_state_scaler_class()
+    helmholtz_scaler.default_scaling_factors["flow_mol"] = 1e-4
+    m.fs.properties.default_state_scaler_object = helmholtz_scaler
+
+    pump_scaler = m.fs.unit1.default_scaler()
+    pump_scaler.default_scaling_factors["ratioP"] = 0.5
+    pump_scaler.scale_model(m.fs.unit1)
+
+    compressor_scaler = m.fs.unit2.default_scaler()
+    compressor_scaler.default_scaling_factors["ratioP"] = 0.5
+    compressor_scaler.scale_model(m.fs.unit2)
+
     m.fs.unit1.initialize()
     m.fs.unit2.initialize()
+
+    dt1.assert_no_numerical_warnings()
+    dt2.assert_no_numerical_warnings()
+
+    assert jacobian_cond(m.fs.unit1, scaled=False) == pytest.approx(3.2001e5, rel=1e-3)
+    assert jacobian_cond(m.fs.unit1, scaled=True) == pytest.approx(30.907, rel=1e-3)
+
+    assert jacobian_cond(m.fs.unit2, scaled=False) == pytest.approx(1.09755e9, rel=1e-3)
+    assert jacobian_cond(m.fs.unit2, scaled=True) == pytest.approx(69.893, rel=1e-3)
 
     # The pump calculations are a bit more approximate assuming incompressible
     # fluid entropy is independent of pressure, so the results here should be
