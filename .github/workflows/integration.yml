@@ -43,7 +43,7 @@ defaults:
 jobs:
   precheck:
     name: (util) Check if should run
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # the ">-" YAML syntax will result in a single string without terminating newline
     # it is used here to make the relatively complex if clause more readable by adding line breaks
     if: >-
@@ -134,7 +134,7 @@ jobs:
           - win64
         include:
           - os: linux
-            runner-image: ubuntu-24.04
+            runner-image: ubuntu-26.04
           - os: win64
             runner-image: windows-2022
     steps:
@@ -176,7 +176,7 @@ jobs:
           - win64
         include:
           - os: linux
-            runner-image: ubuntu-24.04
+            runner-image: ubuntu-26.04
           - os: win64
             runner-image: windows-2022
     steps:
@@ -207,7 +207,6 @@ jobs:
 
   pytest-site-packages:
     name: Run tests from site-packages (non-editable) installation (${{ matrix.install-mode }}/${{ matrix.os }})
-    # NOTE: using ubuntu-latest (20.04) instead of 18.04 results in failures in power_generation/carbon_capture/mea_solvent_system/unit_models/tests/test_column.py
     runs-on: ${{ matrix.runner-image }}
     needs: [precheck]
     if: >-
@@ -228,7 +227,7 @@ jobs:
           - linux
         include:
           - os: linux
-            runner-image: ubuntu-24.04
+            runner-image: ubuntu-26.04
           - install-mode: pip-default
             pip-install-target: '.'
           - install-mode: pip-complete
