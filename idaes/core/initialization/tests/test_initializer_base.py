@@ -423,7 +423,7 @@ class TestSubMethods:
         assert initializer.summary[model]["DoF"] == -1
 
     @pytest.mark.unit
-    def test_initialize_precheck_fail(self, model):
+    def test_precheck_fail_model_state_reverted(self, model):
         def fix_initialization_states(blk):
             blk.v1.fix(2)
 
