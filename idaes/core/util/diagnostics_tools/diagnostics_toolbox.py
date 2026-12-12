@@ -1736,10 +1736,10 @@ class DiagnosticsToolbox:
 
     def _collect_potential_eval_errors(self) -> List[str]:
         warnings = list()
+        walker = _EvalErrorWalker(self.config)
         for con in self.model.component_data_objects(
             Constraint, active=True, descend_into=True
         ):
-            walker = _EvalErrorWalker(self.config)
             con_warnings = walker.walk_expression(con.body)
             for msg in con_warnings:
                 msg = f"{con.name}: " + msg
@@ -1747,7 +1747,6 @@ class DiagnosticsToolbox:
         for obj in self.model.component_data_objects(
             Objective, active=True, descend_into=True
         ):
-            walker = _EvalErrorWalker(self.config)
             obj_warnings = walker.walk_expression(obj.expr)
             for msg in obj_warnings:
                 msg = f"{obj.name}: " + msg
