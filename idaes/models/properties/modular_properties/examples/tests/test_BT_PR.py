@@ -1324,3 +1324,53 @@ class TestBTExampleScalerObject(object):
         assert (
             pytest.approx(value(m.fs.state[1].entr_mol_phase["Vap"]), 1e-5) == -273.513
         )
+
+    # Expected densities are regression values. They come from solving this
+    # model with the BT_PR example configuration and the fixture's epsilon of
+    # 1e-4, after the mixture density fix. They are not measured data. They
+    # also equal total flow over summed phase volume flow, which the test
+    # checks directly below.
+    @pytest.mark.component
+    @pytest.mark.parametrize(
+        "temperature, dens_mol, dens_mass",
+        [(368, 72.33311, 6.157504), (340, 9835.232, 837.2443)],
+    )
+    def test_mixture_density(self, m, temperature, dens_mol, dens_mass):
+        # Volumes add across phases, but densities do not. Check that the
+        # mixture densities equal the total flow divided by the summed phase
+        # volume flows, both in the two-phase region (368 K) and for a
+        # subcooled liquid (340 K). At 368 K the same solution has
+        # phase_frac Liq 0.5361 and Vap 0.4639, and dens_mol_phase Liq 9327.3
+        # and Vap 33.69 mol/m^3. Weighting the phase densities by phase
+        # fraction would give 0.5361 * 9327.3 + 0.4639 * 33.69 = 5016 mol/m^3.
+        state = m.fs.state[1]
+        state.flow_mol.fix(100)
+        state.mole_frac_comp["benzene"].fix(0.5)
+        state.mole_frac_comp["toluene"].fix(0.5)
+        state.temperature.fix(temperature)
+        state.pressure.fix(1e5)
+
+        # Trigger build of the mixture properties
+        state.dens_mol
+        state.dens_mass
+        state.flow_vol
+        state.flow_vol_phase
+        state.flow_mass
+
+        m.fs.state.initialize(outlvl=SOUT)
+
+        results = solver.solve(m)
+
+        # Check for optimal solution
+        assert_optimal_termination(results)
+
+        vol = sum(value(state.flow_vol_phase[p]) for p in state.phase_list)
+        assert pytest.approx(vol, rel=1e-8) == value(state.flow_vol)
+        assert pytest.approx(value(state.flow_mol) / vol, rel=1e-8) == value(
+            state.dens_mol
+        )
+        assert pytest.approx(value(state.flow_mass) / vol, rel=1e-8) == value(
+            state.dens_mass
+        )
+        assert pytest.approx(dens_mol, rel=1e-5) == value(state.dens_mol)
+        assert pytest.approx(dens_mass, rel=1e-5) == value(state.dens_mass)

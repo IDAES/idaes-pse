@@ -2675,7 +2675,16 @@ class TestBT_Generic_cocurrent(object):
     @pytest.mark.skipif(solver is None, reason="Solver not available")
     @pytest.mark.integration
     def test_solve(self, btx):
-        results = solver.solve(btx)
+        # If we don't use bound_relax_factor=0, we get large constraint
+        # residuals when variables are clipped back inside their bounds
+        solver_obj = get_solver(
+            "ipopt_v2",
+            solver_options={
+                "constr_viol_tol": 1e-6,
+                "bound_relax_factor": 0,
+            },
+        )
+        results = solver_obj.solve(btx)
 
         # Check for optimal solution
         assert_optimal_termination(results)
@@ -2748,7 +2757,6 @@ class TestBT_Generic_cocurrent(object):
     @pytest.mark.solver
     @pytest.mark.skipif(solver is None, reason="Solver not available")
     @pytest.mark.integration
-    @pytest.mark.xfail
     def test_numerical_issues(self, btx):
         dt = DiagnosticsToolbox(btx)
         # TODO: Complementarity formulation results in near-parallel components

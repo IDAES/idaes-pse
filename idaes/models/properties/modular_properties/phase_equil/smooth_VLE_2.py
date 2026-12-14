@@ -153,7 +153,7 @@ class CubicComplementarityVLE:
         # Epsilon variables will be given units of flow, as this is usually what dominates
         # the complementarity equations.
         eps_t = Param(
-            default=1,
+            default=1e-4,
             mutable=True,
             doc="Smoothing parameter for temperature complementarity",
             units=f_units,
@@ -161,7 +161,7 @@ class CubicComplementarityVLE:
         b.add_component("eps_t" + suffix, eps_t)
 
         eps_z = Param(
-            default=1,
+            default=1e-4,
             mutable=True,
             doc="Smoothing parameter for cubic root complementarities",
             units=f_units,
