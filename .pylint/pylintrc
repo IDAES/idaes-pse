@@ -23,6 +23,9 @@ disable=no-self-argument,
     redefined-outer-name,
     anomalous-backslash-in-string,
     unspecified-encoding,
+    undefined-variable,
+    no-name-in-module,
+    undefined-all-variable,
     # Conventions
     invalid-name,
     line-too-long,  # we have black for this

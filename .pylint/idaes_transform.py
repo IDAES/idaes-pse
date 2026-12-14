@@ -50,12 +50,12 @@ def _check_version_compatibility() -> None:
     to_check = [
         VersionCompat(
             distr_name="pylint",
-            expected="3.3.9",
+            expected="4.1.3",
             actual=pylint.__version__,
         ),
         VersionCompat(
             distr_name="astroid",
-            expected="3.3.11",
+            expected="4.3.4",
             actual=astroid.__version__,
         ),
     ]

@@ -1,3 +1,15 @@
+<!-- ##################################################################### -->
+<!-- PLEASE READ BEFORE OPENING THIS PULL REQUEST                          -->
+<!--                                                                       -->
+<!-- All changes must adhere to PEP8 standards as enforced by Black.       -->
+<!-- If your changes do NOT adhere, the test suite will fail.              -->
+<!--                                                                       -->
+<!-- DO NOT DELETE OR IGNORE THIS TEMPLATE.                                -->
+<!-- Failing to adhere to this template and provide the necessary          -->
+<!-- information may lead to your Pull Request being closed without        -->
+<!-- consideration.                                                        -->
+<!-- ##################################################################### -->
+
 ## Fixes
 
 

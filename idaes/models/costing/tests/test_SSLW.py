@@ -20,6 +20,8 @@ Tests for costing package based on methods from:
     22.2 Cost Indexes and Capital Investment
 """
 
+from unittest.mock import ANY, patch
+
 import pytest
 
 from pyomo.environ import (
@@ -321,6 +323,172 @@ def test_cost_vessel_horizontal(model, material_type):
     res = solver.solve(model)
 
     assert check_optimal_termination(res)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        None,
+        {"weight_limit": 2, "aspect_ratio_range": 1, "number_of_units": 3},
+        {"weight_limit": 1, "aspect_ratio_range": 2, "number_of_units": 3},
+    ],
+)
+def test_cost_vertical_vessel_arguments(overrides):
+    blk = object()
+    arguments = (
+        None
+        if overrides is None
+        else {
+            "material_type": VesselMaterial.StainlessSteel316,
+            "shell_thickness": 2 * pyunits.inch,
+            "include_platforms_ladders": False,
+            "vessel_diameter": object(),
+            "vessel_length": object(),
+            "number_of_trays": 10,
+            "tray_material": TrayMaterial.StainlessSteel316,
+            "tray_type": TrayType.Valve,
+            **overrides,
+        }
+    )
+    expected = (
+        arguments
+        if arguments is not None
+        else {
+            "material_type": VesselMaterial.CarbonSteel,
+            "shell_thickness": ANY,
+            "weight_limit": 1,
+            "aspect_ratio_range": 1,
+            "include_platforms_ladders": True,
+            "vessel_diameter": None,
+            "vessel_length": None,
+            "number_of_units": 1,
+            "number_of_trays": None,
+            "tray_material": TrayMaterial.CarbonSteel,
+            "tray_type": TrayType.Sieve,
+        }
+    )
+    with patch.object(SSLWCostingData, "cost_vessel") as cost_vessel:
+        SSLWCostingData.cost_vertical_vessel(blk, **(arguments or {}))
+    cost_vessel.assert_called_once_with(blk, vertical=True, **expected)
+    if arguments is None:
+        thickness = cost_vessel.call_args.kwargs["shell_thickness"]
+        assert str(pyunits.get_units(thickness)) == "in"
+        assert value(thickness) == 1.25
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("explicit", [False, True])
+def test_cost_horizontal_vessel_arguments(explicit):
+    blk = object()
+    arguments = {
+        "material_type": VesselMaterial.StainlessSteel316,
+        "shell_thickness": 2 * pyunits.inch,
+        "include_platforms_ladders": False,
+        "vessel_diameter": object(),
+        "vessel_length": object(),
+        "number_of_units": 2,
+    }
+    expected = (
+        arguments
+        if explicit
+        else {
+            "material_type": VesselMaterial.CarbonSteel,
+            "shell_thickness": ANY,
+            "include_platforms_ladders": True,
+            "vessel_diameter": None,
+            "vessel_length": None,
+            "number_of_units": 1,
+        }
+    )
+    with patch.object(SSLWCostingData, "cost_vessel") as cost_vessel:
+        SSLWCostingData.cost_horizontal_vessel(blk, **(arguments if explicit else {}))
+    cost_vessel.assert_called_once_with(blk, vertical=False, weight_limit=1, **expected)
+    if not explicit:
+        thickness = cost_vessel.call_args.kwargs["shell_thickness"]
+        assert str(pyunits.get_units(thickness)) == "in"
+        assert value(thickness) == 1.25
+
+
+@pytest.mark.component
+def test_cost_vertical_vessel(model):
+    arguments = {
+        "material_type": VesselMaterial.StainlessSteel316,
+        "shell_thickness": 2 * pyunits.inch,
+        "weight_limit": 2,
+        "aspect_ratio_range": 2,
+        "include_platforms_ladders": False,
+        "number_of_units": 2,
+        "number_of_trays": 10,
+        "tray_material": TrayMaterial.StainlessSteel316,
+        "tray_type": TrayType.Valve,
+    }
+
+    # Cost the same vessel with cost_vertical_vessel and with cost_vessel
+    model.fs.unit.length = Param(initialize=0.00075, units=pyunits.m)
+    model.fs.unit.diameter = Param(initialize=2, units=pyunits.m)
+    model.fs.unit.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=model.fs.costing,
+        costing_method=SSLWCostingData.cost_vertical_vessel,
+        costing_method_arguments=arguments,
+    )
+
+    model.fs.unit2 = UnitModelBlock()
+    model.fs.unit2.length = Param(initialize=0.00075, units=pyunits.m)
+    model.fs.unit2.diameter = Param(initialize=2, units=pyunits.m)
+    model.fs.unit2.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=model.fs.costing,
+        costing_method=SSLWCostingData.cost_vessel,
+        costing_method_arguments={"vertical": True, **arguments},
+    )
+
+    assert degrees_of_freedom(model) == 0
+
+    res = solver.solve(model)
+
+    assert check_optimal_termination(res)
+
+    assert pytest.approx(value(model.fs.unit2.costing.capital_cost), 1e-8) == value(
+        model.fs.unit.costing.capital_cost
+    )
+
+
+@pytest.mark.component
+def test_cost_horizontal_vessel(model):
+    arguments = {
+        "material_type": VesselMaterial.StainlessSteel316,
+        "shell_thickness": 2 * pyunits.inch,
+        "include_platforms_ladders": False,
+        "number_of_units": 2,
+    }
+
+    # Cost the same vessel with cost_horizontal_vessel and with cost_vessel
+    model.fs.unit.length = Param(initialize=0.00075, units=pyunits.m)
+    model.fs.unit.diameter = Param(initialize=2, units=pyunits.m)
+    model.fs.unit.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=model.fs.costing,
+        costing_method=SSLWCostingData.cost_horizontal_vessel,
+        costing_method_arguments=arguments,
+    )
+
+    model.fs.unit2 = UnitModelBlock()
+    model.fs.unit2.length = Param(initialize=0.00075, units=pyunits.m)
+    model.fs.unit2.diameter = Param(initialize=2, units=pyunits.m)
+    model.fs.unit2.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=model.fs.costing,
+        costing_method=SSLWCostingData.cost_vessel,
+        costing_method_arguments={"vertical": False, **arguments},
+    )
+
+    assert degrees_of_freedom(model) == 0
+
+    res = solver.solve(model)
+
+    assert check_optimal_termination(res)
+
+    assert pytest.approx(value(model.fs.unit2.costing.capital_cost), 1e-8) == value(
+        model.fs.unit.costing.capital_cost
+    )
 
 
 @pytest.mark.component

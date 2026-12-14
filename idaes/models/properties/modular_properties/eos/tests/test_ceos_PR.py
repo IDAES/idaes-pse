@@ -18,6 +18,7 @@ Author: Andrew Lee
 
 import pytest
 from sys import modules
+from unittest.mock import MagicMock
 
 from pyomo.environ import (
     assert_optimal_termination,
@@ -34,13 +35,18 @@ from pyomo.core.expr.numeric_expr import ExternalFunctionExpression
 from pyomo.util.check_units import assert_units_consistent
 
 from idaes.core import declare_process_block_class, LiquidPhase, VaporPhase, SolidPhase
+from idaes.models.properties.modular_properties.eos import ceos
 from idaes.models.properties.modular_properties.eos.ceos import Cubic, CubicType
 from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterBlock,
     GenericParameterData,
     ModularPropertiesInitializer,
 )
-from idaes.core.util.exceptions import PropertyNotSupportedError, ConfigurationError
+from idaes.core.util.exceptions import (
+    BurntToast,
+    PropertyNotSupportedError,
+    ConfigurationError,
+)
 from idaes.core.util.constants import Constants as const
 from idaes.models.properties.modular_properties.eos.ceos import (
     cubic_roots_available,
@@ -230,6 +236,29 @@ Hl = -212.211
 Hv = -779.305
 Ul = Hl - 8.314 * 300 * (Zl - 1)
 Uv = Hv - 8.314 * 300 * (Zv - 1)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "function,args",
+    [
+        ("_log_fug_coeff_phase_comp", ("Sol", "a")),
+        ("_log_fug_coeff_phase_comp_eq", ("Sol", "a", ("Sol", "Vap"))),
+    ],
+)
+def test_log_fug_coeff_unsupported_phase(monkeypatch, function, args):
+    blk = MagicMock()
+    blk.name = "test"
+    phase = blk.params.get_phase.return_value
+    phase._cubic_type = CubicType.PR
+    phase._mixing_rule_a = ceos.MixingRuleA.default
+    phase._mixing_rule_b = ceos.MixingRuleB.default
+    phase.is_vapor_phase.return_value = False
+    phase.is_liquid_phase.return_value = False
+    monkeypatch.setattr(ceos, "CubicThermoExpressions", MagicMock())
+
+    with pytest.raises(BurntToast, match="requires a vapor or liquid phase"):
+        getattr(ceos, function)(blk, *args)
 
 
 @pytest.mark.unit
