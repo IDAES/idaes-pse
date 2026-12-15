@@ -145,6 +145,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
         with:
           repository-url: https://test.pypi.org/legacy/
+          user: __token__
+          password: ${{ secrets.KEITH_TEST_PYPI_API_TOKEN }}
+          attestations: false
 
   install-test-pypi:
     runs-on: ubuntu-24.04
