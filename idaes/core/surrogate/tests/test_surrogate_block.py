@@ -17,7 +17,7 @@ Tests for SurrogateBlock
 import pytest
 import re
 
-from pyomo.environ import ConcreteModel, Set, Var
+from pyomo.environ import ConcreteModel, NonNegativeReals, Set, Var
 
 from idaes.core.surrogate.surrogate_block import SurrogateBlock, _extract_var_data
 
@@ -387,6 +387,30 @@ class DummySurrogate:
 
     def input_bounds(self):
         return {"x1": (1, 10), "x2": (2, 20), "x3": (3, 30), "x4": (4, 40)}
+
+
+@pytest.mark.unit
+def test_build_model_one_sided_bounds():
+    class OneSidedSurrogate(DummySurrogate):
+        def input_bounds(self):
+            return {
+                "x1": (None, 10),
+                "x2": (1, None),
+                "x3": (None, 10),
+                "x4": (1, None),
+            }
+
+    m = ConcreteModel()
+    m.x1 = Var(domain=NonNegativeReals, bounds=(None, 8))
+    m.x2 = Var(bounds=(2, 20))
+    m.x3 = Var()
+    m.x4 = Var()
+    m.sb = SurrogateBlock()
+    m.sb.build_model(OneSidedSurrogate(), input_vars=[m.x1, m.x2, m.x3, m.x4])
+    assert m.x1.bounds == (0, 8)
+    assert m.x2.bounds == (2, 20)
+    assert m.x3.bounds == (None, 10)
+    assert m.x4.bounds == (1, None)
 
 
 @pytest.mark.unit
