@@ -502,6 +502,9 @@ def set_scaling_factor(component, scaling_factor: float, overwrite: bool = False
     Set scaling factor for component.
 
     Scaling factors must be positive, non-zero floats.
+    For indexed components, set the factor on each component data object.
+    A Pyomo Reference to a scalar component is indexed by None, so use
+    ref[None] to set the scaling factor on the original component.
 
     Args:
         component: component to set scaling factor for
@@ -512,7 +515,8 @@ def set_scaling_factor(component, scaling_factor: float, overwrite: bool = False
         None
 
     Raises:
-        ValueError is scaling_factor is 0 or negative
+        TypeError if component is indexed
+        ValueError if scaling_factor is nonpositive or nonfinite
     """
     # Cast to float to catch any garbage inputs
     scaling_factor = float(scaling_factor)
@@ -537,9 +541,6 @@ def set_scaling_factor(component, scaling_factor: float, overwrite: bool = False
         raise ValueError(f"Scaling factor for {component.name} is NaN.")
 
     if component.is_indexed():
-        # What if a scaling factor already exists for the indexed component?
-        # for idx in component:
-        #     set_scaling_factor(component[idx], scaling_factor=scaling_factor, overwrite=overwrite)
         raise TypeError(
             f"Component {component.name} is indexed. Set scaling factors for individual indices instead."
         )

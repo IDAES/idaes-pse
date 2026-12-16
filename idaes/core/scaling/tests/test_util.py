@@ -27,6 +27,7 @@ from pyomo.environ import (
     ConcreteModel,
     Constraint,
     Expression,
+    Reference,
     Set,
     Suffix,
     TransformationFactory,
@@ -64,9 +65,10 @@ from idaes.core.scaling.util import (
     unscaled_constraints_generator,
 )
 from idaes.core.solvers.tests.test_petsc import dae_with_non_time_indexed_constraint
-from idaes.core.util.testing import PhysicalParameterTestBlock
+from idaes.core.util.misc import add_object_reference
 from idaes.core.util.model_statistics import number_activated_objectives
 from idaes.core.util.scaling import get_constraint_transform_applied_scaling_factor
+from idaes.core.util.testing import PhysicalParameterTestBlock
 import idaes.logger as idaeslog
 
 currdir = this_file_dir()
@@ -2038,6 +2040,68 @@ class TestSetScalingFactor:
             set_scaling_factor(m.v, 42)
 
         assert m.v not in m.scaling_factor
+
+
+class TestScalingFactorReferences:
+    @pytest.fixture
+    def model(self):
+        m = ConcreteModel()
+        m.source = Block()
+        m.source.x = Var()
+        m.source.y = Var([1, 2])
+        m.target = Block()
+        return m
+
+    @pytest.mark.unit
+    def test_scalar_reference(self, model):
+        source, target = model.source, model.target
+        target.x = Reference(source.x)
+
+        with pytest.raises(TypeError, match="Component target.x is indexed"):
+            set_scaling_factor(target.x, 3)
+        with pytest.raises(TypeError, match="Component target.x is indexed"):
+            get_scaling_factor(target.x)
+        assert get_scaling_factor(source.x) is None
+
+        set_scaling_factor(target.x[None], 3)
+        assert get_scaling_factor(source.x) == 3
+        set_scaling_factor(source.x, 5, overwrite=True)
+        assert get_scaling_factor(target.x[None]) == 5
+        assert not hasattr(target, "scaling_factor")
+
+    @pytest.mark.unit
+    def test_scalar_object_reference(self, model):
+        source, target = model.source, model.target
+        add_object_reference(target, "x", source.x)
+
+        set_scaling_factor(target.x, 3)
+        assert get_scaling_factor(source.x) == 3
+        set_scaling_factor(source.x, 5, overwrite=True)
+        assert get_scaling_factor(target.x) == 5
+        assert not hasattr(target, "scaling_factor")
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("use_pyomo_reference", [True, False])
+    def test_indexed_reference(self, model, use_pyomo_reference):
+        source, target = model.source, model.target
+        if use_pyomo_reference:
+            target.y = Reference(source.y)
+        else:
+            add_object_reference(target, "y", source.y)
+
+        with pytest.raises(TypeError, match="is indexed"):
+            set_scaling_factor(target.y, 3)
+        with pytest.raises(TypeError, match="is indexed"):
+            get_scaling_factor(target.y)
+
+        for i, var in target.y.items():
+            set_scaling_factor(var, 3 * i)
+        for i, var in source.y.items():
+            assert get_scaling_factor(var) == 3 * i
+            set_scaling_factor(var, 5 * i, overwrite=True)
+        for i, var in target.y.items():
+            assert get_scaling_factor(var) == 5 * i
+        assert not hasattr(target, "scaling_factor")
 
 
 class TestDelScalingFactor:
