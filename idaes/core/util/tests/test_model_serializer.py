@@ -14,13 +14,15 @@
 Test for functions to save/load Pyomo model state to a dict or json
 """
 
+import json
 import unittest
 import os
 from tempfile import mkdtemp
 
+import numpy as np
 from pyomo.environ import *
 from idaes.core.util import to_json, from_json, StoreSpec
-from idaes.core.util.model_serializer import _only_fixed
+from idaes.core.util.model_serializer import _can_serialize, _only_fixed
 import shutil
 import pytest
 
@@ -584,6 +586,43 @@ class TestModelSerialize(unittest.TestCase):
         from_json(model, sd=d)
         assert value(model.b[1].x[3, 3]) == 1
         assert value(model.b[2].x[3, 3]) == 3
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "original, expected",
+    [
+        (np.int32(7), 7),
+        (np.float32(1.25), 1.25),
+        (np.bool_(True), True),
+        (np.array([[1, 2], [3, 4]]), [[1, 2], [3, 4]]),
+    ],
+)
+def test_numpy_round_trip(original, expected):
+    model = ConcreteModel()
+    model.p = Param(mutable=True, within=Any, initialize=original)
+    assert _can_serialize(original)
+    saved = to_json(model, return_json_string=True)
+    model.p.set_value(None)
+    from_json(model, s=saved)
+    assert type(model.p.value) is type(expected)
+    assert model.p.value == expected
+
+
+@pytest.mark.unit
+def test_custom_encoder():
+    class CustomEncoder(json.JSONEncoder):
+        def default(self, o):
+            return "custom"
+
+    obj = object()
+    assert not _can_serialize(obj)
+    options = {"cls": CustomEncoder}
+    saved = to_json(
+        ConcreteModel(), metadata={"obj": obj}, return_json_string=True, dump_kw=options
+    )
+    assert json.loads(saved)["__metadata__"]["other"]["obj"] == "custom"
+    assert options == {"cls": CustomEncoder}
 
 
 if __name__ == "__main__":

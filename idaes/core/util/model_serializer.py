@@ -26,6 +26,7 @@ import time
 import gzip
 import logging
 
+import numpy as np
 from pyomo.environ import (
     Param,
     Var,
@@ -46,9 +47,24 @@ __author__ = "John Eslick"
 __format_version__ = 4
 
 
+class _NumpyEncoder(json.JSONEncoder):
+    """Encode NumPy values as native JSON numbers, booleans and lists."""
+
+    def default(self, o):
+        if isinstance(o, np.integer):
+            return int(o)
+        if isinstance(o, np.floating):
+            return float(o)
+        if isinstance(o, np.bool_):
+            return bool(o)
+        if isinstance(o, np.ndarray):
+            return o.tolist()
+        return super().default(o)
+
+
 def _can_serialize(o):
     try:
-        json.dumps(o)
+        json.dumps(o, cls=_NumpyEncoder)
         return True
     except TypeError:
         return False
@@ -689,6 +705,7 @@ def to_json(
     gz=None,
     return_dict=False,
     return_json_string=False,
+    dump_kw=None,
 ):
     """
     Save the state of a model to a Python dictionary, and optionally dump it
@@ -713,6 +730,8 @@ def to_json(
             date, and time.
         return_dict: default is False if true returns a dictionary representation
         return_json_string: default is False returns a json string
+        dump_kw: Optional JSON dump keyword arguments overriding the default
+            formatting and NumPy-aware encoder.
 
     Returns:
         If return_dict is True returns a dictionary serialization of the Pyomo
@@ -754,7 +773,8 @@ def to_json(
     dict_time = time.time()
     pdict["etime_make_dict"] = dict_time - start_time
     # This returns the dict but if fname is specified also save to json file
-    dump_kw = {"indent": 2} if human_read else {"separators": (",", ":")}
+    formatting = {"indent": 2} if human_read else {"separators": (",", ":")}
+    dump_kw = {"cls": _NumpyEncoder, **formatting, **(dump_kw or {})}
     if fname is not None:
         if gz:
             with gzip.open(fname, "w") as f:
