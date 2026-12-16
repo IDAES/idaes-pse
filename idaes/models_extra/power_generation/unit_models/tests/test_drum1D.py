@@ -44,7 +44,7 @@ import pytest
 import pyomo.environ as pyo
 
 # Import IDAES core
-from idaes.core import FlowsheetBlock
+from idaes.core import FlowsheetBlock, MomentumBalanceType
 from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.model_statistics import degrees_of_freedom
 
@@ -217,3 +217,20 @@ def test_run_drum1D(build_drum1D):
         ),
         abs=1e-3,
     ) == pyo.value(m.fs.unit.steam_outlet.flow_mol[0])
+
+
+@pytest.mark.skipif(not iapws95.iapws95_available(), reason="IAPWS not available")
+@pytest.mark.unit
+def test_no_momentum_balance():
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.properties = iapws95.Iapws95ParameterBlock()
+    m.fs.unit = Drum1D(
+        property_package=m.fs.properties,
+        has_heat_transfer=True,
+        finite_elements=4,
+        momentum_balance_type=MomentumBalanceType.none,
+        has_pressure_change=True,
+    )
+    assert not hasattr(m.fs.unit, "deltaP")
+    assert len(m.fs.unit.pressure_change_total_eqn) == 0

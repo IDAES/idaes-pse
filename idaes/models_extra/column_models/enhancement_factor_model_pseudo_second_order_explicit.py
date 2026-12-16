@@ -83,7 +83,7 @@ class PseudoSecondOrderExplicit(object):
                         to_units=1 / (lunits("time") * lunits("density_mole") ** 2),
                     )
                 else:
-                    return ValueError(
+                    raise ValueError(
                         "The kinetics option can take on values of 'Luo' and 'Putta', but "
                         f"an unknown option {kinetics} was passed instead."
                     )
@@ -130,7 +130,7 @@ class PseudoSecondOrderExplicit(object):
                         to_units=1 / (lunits("time") * lunits("density_mole") ** 2),
                     )
                 else:
-                    return ValueError(
+                    raise ValueError(
                         "The kinetics option can take on values of 'Luo' and 'Putta', but "
                         f"an unknown option {kinetics} was passed instead."
                     )
