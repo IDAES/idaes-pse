@@ -15,6 +15,8 @@ Tests for Plate Heat Exchanger unit model.
 Author: Akula Paul, Andrew Lee
 """
 
+from unittest.mock import Mock
+
 import pytest
 
 from pyomo.environ import (
@@ -27,6 +29,7 @@ from pyomo.environ import (
     value,
     Var,
 )
+from pyomo.opt import SolverResults, SolverStatus, TerminationCondition
 from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 
 from idaes.core import FlowsheetBlock
@@ -178,6 +181,69 @@ def test_user_names():
 
 
 # -----------------------------------------------------------------------------
+@pytest.mark.unit
+@pytest.mark.parametrize("legacy", [True, False])
+@pytest.mark.parametrize(
+    "specified", [(), (0,), (0, 1)], ids=["free", "mixed", "fixed"]
+)
+def test_initialize_heat_duty(monkeypatch, legacy, specified):
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False, time_set=[0, 1])
+    m.fs.properties = GenericParameterBlock(**aqueous_mea)
+    m.fs.unit = unit = HXNTU(
+        hot_side={"property_package": m.fs.properties},
+        cold_side={"property_package": m.fs.properties},
+    )
+    unit.hot_side_inlet.fix()
+    unit.cold_side_inlet.fix()
+    unit.area.fix(100)
+    unit.heat_transfer_coefficient.fix(200)
+    unit.effectiveness.fix(0.7)
+    for t in specified:
+        unit.effectiveness[t].unfix()
+        unit.heat_duty[t].fix(150000 + 10000 * t)
+
+    def check_state(first_solve):
+        assert degrees_of_freedom(unit) == 0
+        for t in m.fs.time:
+            assert unit.heat_duty[t].fixed == (first_solve or t in specified)
+            assert unit.energy_balance_constraint[t].active == (
+                not first_solve or t in specified
+            )
+            if t in specified:
+                assert unit.heat_duty[t].value == 150000 + 10000 * t
+            elif first_solve:
+                assert unit.heat_duty[t].value == 1000
+
+    def solve(model, tee):
+        assert model is unit
+        check_state(first_solve=opt.solve.call_count == 1)
+        results = SolverResults()
+        results.solver.status = SolverStatus.ok
+        results.solver.termination_condition = TerminationCondition.optimal
+        return results
+
+    opt = Mock()
+    opt.solve.side_effect = solve
+    if legacy:
+        for side in (unit.hot_side, unit.cold_side):
+            monkeypatch.setattr(side, "initialize", Mock())
+            monkeypatch.setattr(side, "release_state", Mock())
+        monkeypatch.setattr(
+            "idaes.models.unit_models.heat_exchanger_ntu.get_solver",
+            Mock(return_value=opt),
+        )
+        unit.initialize()
+    else:
+        initializer = HXNTUInitializer()
+        monkeypatch.setattr(initializer, "initialize_control_volume", Mock())
+        monkeypatch.setattr(initializer, "_get_solver", Mock(return_value=opt))
+        initializer.initialize_main_model(unit)
+
+    assert opt.solve.call_count == 2
+    check_state(first_solve=False)
+
+
 class TestHXNTU(object):
     @pytest.fixture(scope="class")
     def model(self):
@@ -223,6 +289,22 @@ class TestHXNTU(object):
         m.fs.unit.cold_side.deltaP.fix(-2000)
 
         return m
+
+    @pytest.mark.unit
+    def test_initialize_solver_error(self, model, monkeypatch):
+        unit = model.fs.unit.clone()
+        unit.energy_balance_constraint[0].deactivate()
+        initializer = HXNTUInitializer()
+        opt = Mock()
+        opt.solve.side_effect = RuntimeError("Solver failed")
+        monkeypatch.setattr(initializer, "initialize_control_volume", Mock())
+        monkeypatch.setattr(initializer, "_get_solver", Mock(return_value=opt))
+
+        with pytest.raises(RuntimeError, match="Solver failed"):
+            initializer.initialize_main_model(unit)
+
+        assert not unit.heat_duty[0].fixed
+        assert not unit.energy_balance_constraint[0].active
 
     @pytest.mark.build
     @pytest.mark.unit
