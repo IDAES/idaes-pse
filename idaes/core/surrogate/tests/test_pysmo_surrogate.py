@@ -14,6 +14,7 @@
 Tests for PySMO's family of SurrogateTrainer (PysmoPolyTrainer, PysmoRBFTrainer and PysmoKrigingTrainer)
 """
 
+import json
 import pytest
 import numpy as np
 import pandas as pd
@@ -422,6 +423,21 @@ class TestPysmoPolyTrainer:
             training_dataframe=data,
         )
         return poly_trainer
+
+    @pytest.mark.unit
+    def test_unsafe_extra_feature(self, pysmo_poly_trainer, tmp_path):
+        marker = tmp_path / "executed"
+        pysmo_poly_trainer.config.maximum_polynomial_order = 1
+        pysmo_poly_trainer.config.extra_features = [
+            f"__import__('pathlib').Path({str(marker)!r}).touch()"
+        ]
+        with pytest.raises(
+            ValueError, match="Additional features could not be constructed"
+        ):
+            pysmo_poly_trainer._create_model(
+                pysmo_poly_trainer._training_dataframe, "z1"
+            )
+        assert not marker.exists()
 
     @pytest.mark.unit
     def test_defaults(self, pysmo_poly_trainer):
@@ -1366,10 +1382,10 @@ class TestPysmoSurrogate:
         assert blk.outputs["z1"].bounds == (None, None)
         assert isinstance(blk.pysmo_constraint, Constraint)
         assert len(blk.pysmo_constraint) == 1
-        cstr = str(blk.pysmo_constraint["z1"].body).replace("outputs[z1]", "10")
-        cstr = cstr.replace("inputs[x1]", "1")
-        cstr = cstr.replace("inputs[x2]", "5")
-        assert eval(cstr) == pytest.approx(0, abs=1e-8)
+        blk.inputs["x1"] = 1
+        blk.inputs["x2"] = 5
+        blk.outputs["z1"] = 10
+        assert blk.pysmo_constraint["z1"].body() == pytest.approx(0, abs=1e-8)
 
     @pytest.mark.unit
     def test_evaluate_multisurrogate_poly(self, pysmo_surr2_poly):
@@ -1436,14 +1452,12 @@ class TestPysmoSurrogate:
         assert blk.outputs["z2"].bounds == (None, None)
         assert isinstance(blk.pysmo_constraint, Constraint)
         assert len(blk.pysmo_constraint) == 2
-        cstr = str(blk.pysmo_constraint["z1"].body).replace("outputs[z1]", "10")
-        cstr = cstr.replace("inputs[x1]", "1")
-        cstr = cstr.replace("inputs[x2]", "5")
-        assert eval(cstr) == pytest.approx(0, abs=1e-8)
-        cstr = str(blk.pysmo_constraint["z2"].body).replace("outputs[z2]", "6")
-        cstr = cstr.replace("inputs[x1]", "1")
-        cstr = cstr.replace("inputs[x2]", "5")
-        assert eval(cstr) == pytest.approx(0, abs=1e-8)
+        blk.inputs["x1"] = 1
+        blk.inputs["x2"] = 5
+        blk.outputs["z1"] = 10
+        assert blk.pysmo_constraint["z1"].body() == pytest.approx(0, abs=1e-8)
+        blk.outputs["z2"] = 6
+        assert blk.pysmo_constraint["z2"].body() == pytest.approx(0, abs=1e-8)
 
     @pytest.mark.unit
     def test_evaluate_multisurrogate_poly_trigfuncs1(self, pysmo_surr3):
@@ -1619,14 +1633,12 @@ class TestPysmoSurrogate:
         assert blk.outputs["z2"].bounds == (None, None)
         assert isinstance(blk.pysmo_constraint, Constraint)
         assert len(blk.pysmo_constraint) == 2
-        cstr = str(blk.pysmo_constraint["z1"].body).replace("outputs[z1]", "10")
-        cstr = cstr.replace("inputs[x1]", "1")
-        cstr = cstr.replace("inputs[x2]", "5")
-        assert eval(cstr) == pytest.approx(0, abs=1e-8)
-        cstr = str(blk.pysmo_constraint["z2"].body).replace("outputs[z2]", "6")
-        cstr = cstr.replace("inputs[x1]", "1")
-        cstr = cstr.replace("inputs[x2]", "5")
-        assert eval(cstr) == pytest.approx(0, abs=1e-8)
+        blk.inputs["x1"] = 1
+        blk.inputs["x2"] = 5
+        blk.outputs["z1"] = 10
+        assert blk.pysmo_constraint["z1"].body() == pytest.approx(0, abs=1e-8)
+        blk.outputs["z2"] = 6
+        assert blk.pysmo_constraint["z2"].body() == pytest.approx(0, abs=1e-8)
 
     @pytest.mark.unit
     def test_populate_block_multisurrogate_poly_userdef_mixedtypes(self, pysmo_surr1):
@@ -3339,3 +3351,25 @@ class TestKrigingWorkflow:
         assert metrics["z1"]["RMSE"] == pytest.approx(
             pysmo_trainer_krg._data["z1"].metrics["RMSE"], rel=1e-8
         )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "term",
+    [
+        "__import__('pathlib').Path({marker!r}).touch()",
+        "(1).__class__.__base__.__subclasses__()",
+        "(lambda: 1)()",
+        "[x for x in (1, 2)]",
+    ],
+)
+def test_unsafe_polynomial_json(term, tmp_path):
+    marker = tmp_path / "executed"
+    data = json.loads(jstring_poly_1)
+    attrs = data["model_encoding"]["z1"]["attr"]
+    attrs["additional_term_expressions"] = [term.format(marker=str(marker))]
+    path = tmp_path / "model.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsupported surrogate expression"):
+        PysmoSurrogate.load_from_file(path)
+    assert not marker.exists()

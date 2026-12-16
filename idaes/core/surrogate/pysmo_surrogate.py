@@ -33,6 +33,7 @@ import pandas as pd
 import pyomo.core as pc
 from pyomo.environ import Constraint, sin, cos, log, exp, Set, Param
 from pyomo.common.config import ConfigValue, In, Bool, PositiveInt, PositiveFloat
+from idaes.core.surrogate.base.safe_eval import evaluate_expression, parse_expression
 from idaes.core.surrogate.base.surrogate_base import SurrogateTrainer, SurrogateBase
 from idaes.core.surrogate.pysmo import (
     polynomial_regression as pr,
@@ -315,10 +316,13 @@ class PysmoPolyTrainer(PysmoTrainer):
                         add_terms[k].replace(j, "variable_headers['" + str(j) + "']")
                         for k in range(0, len(add_terms))
                     ]
-                # pylint: disable=W0123
                 model.set_additional_terms(
                     [
-                        eval(m, GLOBAL_FUNCS, {"variable_headers": variable_headers})
+                        evaluate_expression(
+                            parse_expression(m),
+                            {"variable_headers": variable_headers},
+                            GLOBAL_FUNCS,
+                        )
                         for m in add_terms
                     ]
                 )
@@ -793,9 +797,9 @@ class TrainedSurrogateDecoder(TSEBase):
         )
         # Re-create function objects from additional terms
         list_terms = cls._poly_decode_vars(attr["additional_term_expressions"], p)
-        # pylint: disable=W0123
         model.additional_term_expressions = [
-            eval(m, GLOBAL_FUNCS, {"p": p}) for m in list_terms
+            evaluate_expression(parse_expression(m), {"p": p}, GLOBAL_FUNCS)
+            for m in list_terms
         ]
 
         # Remove all attributes created by default
@@ -817,7 +821,6 @@ class TrainedSurrogateDecoder(TSEBase):
                 var_name.replace(list_idx_vars[i], list_vars[i])
                 for var_name in pyomo_vars_expr
             ]
-        #  return [eval(r, {}, {"p":p}) for r in pyomo_vars_expr]
         return pyomo_vars_expr
 
     @classmethod

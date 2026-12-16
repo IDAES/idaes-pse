@@ -14,6 +14,7 @@
 Tests for Alampy SurrogateModelTrainer
 """
 
+import json
 import pytest
 import numpy as np
 import pandas as pd
@@ -27,6 +28,7 @@ from io import StringIO
 from pyomo.environ import Var, Constraint, Expression, value
 from pyomo.common.tempfiles import TempfileManager
 
+from idaes.core.surrogate.base.safe_eval import evaluate_expression, parse_expression
 from idaes.core.surrogate.alamopy import (
     AlamoTrainer,
     AlamoSurrogate,
@@ -1411,7 +1413,9 @@ class TestAlamoSurrogate:
             + 1 * x1 * x2
         )
         model = alm_surr._surrogate_expressions["z1"].split("==")[1]
-        model_value = eval(model)
+        model_value = evaluate_expression(
+            parse_expression(model), {"x1": x1, "x2": x2}, {}
+        )
         assert z1 == pytest.approx(model_value)
         assert alm_surr._input_labels == ["x1", "x2"]
         assert alm_surr._output_labels == ["z1"]
@@ -1447,7 +1451,9 @@ class TestAlamoSurrogate:
             + 1 * x1 * x2
         )
         model = alm_load._surrogate_expressions["z1"].split("==")[1]
-        model_value = eval(model)
+        model_value = evaluate_expression(
+            parse_expression(model), {"x1": x1, "x2": x2}, {}
+        )
         assert z1 == pytest.approx(model_value)
         assert alm_load._input_labels == ["x1", "x2"]
         assert alm_load._output_labels == ["z1"]
@@ -1579,7 +1585,9 @@ class TestWorkflow:
             + 1 * x1 * x2
         )
         model = alamo_trainer._results["Model"]["z1"].split("==")[1]
-        model_value = eval(model)
+        model_value = evaluate_expression(
+            parse_expression(model), {"x1": x1, "x2": x2}, {}
+        )
         assert z1 == pytest.approx(model_value)
 
     def test_alamo_object(self, alamo_trainer):
@@ -1596,7 +1604,9 @@ class TestWorkflow:
             + 1 * x1 * x2
         )
         model = alamo_object._surrogate_expressions["z1"].split("==")[1]
-        model_value = eval(model)
+        model_value = evaluate_expression(
+            parse_expression(model), {"x1": x1, "x2": x2}, {}
+        )
         assert z1 == pytest.approx(model_value)
         assert alamo_object._input_labels == ["x1", "x2"]
         assert alamo_object._output_labels == ["z1"]
@@ -1748,5 +1758,46 @@ class TestWorkflowValidation:
             + 1 * x1 * x2
         )
         model = alamo_trainer._results["Model"]["z1"].split("==")[1]
-        model_value = eval(model)
+        model_value = evaluate_expression(
+            parse_expression(model), {"x1": x1, "x2": x2}, {}
+        )
         assert z1 == pytest.approx(model_value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("mode", ["evaluate", "constraint", "expression"])
+def test_unsafe_alamo_json(mode, tmp_path):
+    marker = tmp_path / "executed"
+    data = json.loads(jstring)
+    data["surrogate"][
+        "z1"
+    ] = f"z1 == __import__('pathlib').Path({str(marker)!r}).touch()"
+    surrogate = AlamoSurrogate.load(StringIO(json.dumps(data)))
+    with pytest.raises(ValueError, match="Unsupported surrogate expression"):
+        if mode == "evaluate":
+            surrogate.evaluate_surrogate(pd.DataFrame({"x1": [1], "x2": [2]}))
+        else:
+            block = SurrogateBlock(concrete=True)
+            block.build_model(surrogate, as_expression=mode == "expression")
+    assert not marker.exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "equation", [None, "z1", "z1 == x1 == x2", "z2 == x1", "z1 == "]
+)
+def test_invalid_alamo_equation(equation):
+    surrogate = AlamoSurrogate({"z1": equation}, ["x1"], ["z1"])
+    with pytest.raises(ValueError, match="Expected an ALAMO equation"):
+        surrogate.evaluate_surrogate(pd.DataFrame({"x1": [1]}))
+
+
+@pytest.mark.unit
+def test_reuse_parsed_expression():
+    surrogate = AlamoSurrogate({"z": "z == x**2"}, ["x"], ["z"])
+    first = surrogate.evaluate_surrogate(pd.DataFrame({"x": [2, 3]}))
+    tree = surrogate._parsed_rhs["z"]
+    second = surrogate.evaluate_surrogate(pd.DataFrame({"x": [4]}))
+    assert surrogate._parsed_rhs["z"] is tree
+    assert first["z"].tolist() == [4, 9]
+    assert second["z"].tolist() == [16]
