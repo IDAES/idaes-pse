@@ -16,6 +16,8 @@ Tests for Shell and Tube 1D unit model.
 Author: Jaffer Ghouse
 """
 
+from math import pi
+
 import pytest
 
 from pyomo.environ import (
@@ -25,6 +27,7 @@ from pyomo.environ import (
     units as pyunits,
 )
 from pyomo.common.config import ConfigBlock
+from pyomo.util.calc_var_value import calculate_variable_from_constraint
 from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 
 import idaes
@@ -45,6 +48,9 @@ from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterBlock,
 )
 from idaes.models.properties.modular_properties.examples.BT_PR import configuration
+from idaes.models.properties.modular_properties.examples.BT_ideal import (
+    configuration as ideal_configuration,
+)
 from idaes.models.properties.activity_coeff_models.BTX_activity_coeff_VLE import (
     BTXParameterBlock,
 )
@@ -83,6 +89,72 @@ solver = get_solver("ipopt_v2")
 
 
 # -----------------------------------------------------------------------------
+@pytest.mark.unit
+@pytest.mark.parametrize("shell_is_hot", [True, False])
+@pytest.mark.parametrize("h_hot, h_cold", [(2000, 51000), (51000, 2000)])
+def test_film_conductance(shell_is_hot, h_hot, h_cold):
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.properties = BTXParameterBlock(valid_phase="Liq")
+    unit = m.fs.unit = HX1D(
+        shell_is_hot=shell_is_hot,
+        finite_elements=2,
+        hot_side={"property_package": m.fs.properties},
+        cold_side={"property_package": m.fs.properties},
+    )
+    unit.tube_outer_diameter.fix(0.01167)
+    unit.tube_inner_diameter.fix(0.01067)
+    unit.number_of_tubes.fix(10)
+    unit.hot_side_heat_transfer_coefficient.fix(h_hot)
+    unit.cold_side_heat_transfer_coefficient.fix(h_cold)
+    unit.hot_side.properties[0, 0].temperature.fix(365)
+    unit.cold_side.properties[0, 0].temperature.fix(300)
+
+    # The two film resistances are in series on their respective wetted surfaces.
+    d_hot, d_cold = (0.01167, 0.01067) if shell_is_hot else (0.01067, 0.01167)
+    conductance = 10 * pi / (1 / (h_hot * d_hot) + 1 / (h_cold * d_cold))
+    duty = conductance * (365 - 300)
+    unit.temperature_wall[0, 0].set_value(365 - duty / (10 * pi * h_hot * d_hot))
+    calculate_variable_from_constraint(
+        unit.hot_side.heat[0, 0], unit.hot_side_heat_transfer_eq[0, 0]
+    )
+    calculate_variable_from_constraint(
+        unit.cold_side.heat[0, 0], unit.cold_side_heat_transfer_eq[0, 0]
+    )
+    assert value(unit.hot_side.heat[0, 0]) == pytest.approx(-duty)
+    assert value(unit.cold_side.heat[0, 0]) == pytest.approx(duty)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("shell_is_hot", [True, False])
+def test_cross_section_units(shell_is_hot):
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.hot_properties = BTXParameterBlock(valid_phase="Liq")
+    config = dict(ideal_configuration)
+    config["base_units"] = dict(config["base_units"], length=pyunits.cm)
+    m.fs.cold_properties = GenericParameterBlock(**config)
+    unit = m.fs.unit = HX1D(
+        shell_is_hot=shell_is_hot,
+        finite_elements=2,
+        hot_side={"property_package": m.fs.hot_properties},
+        cold_side={"property_package": m.fs.cold_properties},
+    )
+    unit.shell_diameter.fix(1)
+    unit.tube_outer_diameter.fix(0.04)
+    unit.tube_inner_diameter.fix(0.03)
+    unit.number_of_tubes.fix(10)
+    assert_units_consistent(unit)
+    calculate_variable_from_constraint(unit.Shell.area, unit.shell_side_xsec_area_calc)
+    calculate_variable_from_constraint(unit.Tube.area, unit.tube_side_xsec_area_calc)
+    assert value(
+        pyunits.convert(unit.Shell.area, to_units=pyunits.m**2)
+    ) == pytest.approx(pi / 4 * (1 - 10 * 0.04**2))
+    assert value(
+        pyunits.convert(unit.Tube.area, to_units=pyunits.m**2)
+    ) == pytest.approx(pi / 4 * 10 * 0.03**2)
+
+
 @pytest.mark.unit
 def test_bad_option():
     m = ConcreteModel()
@@ -735,7 +807,7 @@ class TestBTX_countercurrent(object):
         assert pytest.approx(5, rel=1e-5) == value(
             btx.fs.unit.hot_side_outlet.flow_mol[0]
         )
-        assert pytest.approx(304.292, rel=1e-5) == value(
+        assert pytest.approx(305.112, rel=1e-5) == value(
             btx.fs.unit.hot_side_outlet.temperature[0]
         )
         assert pytest.approx(101325, rel=1e-5) == value(
@@ -745,7 +817,7 @@ class TestBTX_countercurrent(object):
         assert pytest.approx(10, rel=1e-5) == value(
             btx.fs.unit.cold_side_outlet.flow_mol[0]
         )
-        assert pytest.approx(331.436, rel=1e-5) == value(
+        assert pytest.approx(331.044, rel=1e-5) == value(
             btx.fs.unit.cold_side_outlet.temperature[0]
         )
         assert pytest.approx(101325, rel=1e-5) == value(
@@ -1796,7 +1868,7 @@ class TestInitializersBTXCounterCurrent:
         assert pytest.approx(5, rel=1e-5) == value(
             model.fs.unit.hot_side_outlet.flow_mol[0]
         )
-        assert pytest.approx(304.292, rel=1e-5) == value(
+        assert pytest.approx(305.112, rel=1e-5) == value(
             model.fs.unit.hot_side_outlet.temperature[0]
         )
         assert pytest.approx(101325, rel=1e-5) == value(
@@ -1806,7 +1878,7 @@ class TestInitializersBTXCounterCurrent:
         assert pytest.approx(10, rel=1e-5) == value(
             model.fs.unit.cold_side_outlet.flow_mol[0]
         )
-        assert pytest.approx(331.436, rel=1e-5) == value(
+        assert pytest.approx(331.044, rel=1e-5) == value(
             model.fs.unit.cold_side_outlet.temperature[0]
         )
         assert pytest.approx(101325, rel=1e-5) == value(
@@ -1823,7 +1895,7 @@ class TestInitializersBTXCounterCurrent:
         assert pytest.approx(5, rel=1e-5) == value(
             model.fs.unit.hot_side_outlet.flow_mol[0]
         )
-        assert pytest.approx(304.292, rel=1e-5) == value(
+        assert pytest.approx(305.112, rel=1e-5) == value(
             model.fs.unit.hot_side_outlet.temperature[0]
         )
         assert pytest.approx(101325, rel=1e-5) == value(
@@ -1833,7 +1905,7 @@ class TestInitializersBTXCounterCurrent:
         assert pytest.approx(10, rel=1e-5) == value(
             model.fs.unit.cold_side_outlet.flow_mol[0]
         )
-        assert pytest.approx(331.436, rel=1e-5) == value(
+        assert pytest.approx(331.044, rel=1e-5) == value(
             model.fs.unit.cold_side_outlet.temperature[0]
         )
         assert pytest.approx(101325, rel=1e-5) == value(

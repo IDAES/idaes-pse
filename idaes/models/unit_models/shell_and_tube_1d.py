@@ -192,9 +192,6 @@ class ShellAndTube1DData(HeatExchanger1DData):
         hot_side_units = (
             self.hot_side.config.property_package.get_metadata().get_derived_units
         )
-        cold_side_units = (
-            self.cold_side.config.property_package.get_metadata().get_derived_units
-        )
 
         @self.Constraint(
             self.flowsheet().time, doc="Equating hot and cold side lengths"
@@ -238,21 +235,22 @@ class ShellAndTube1DData(HeatExchanger1DData):
         # Calculate cross-sectional area of control volumes
         self.tube_side_xsec_area_calc = Constraint(
             expr=4 * tube.area
-            == self.number_of_tubes
-            * c.pi
-            * pyunits.convert(
-                self.tube_inner_diameter, to_units=cold_side_units("length")
-            )
-            ** 2,
+            == pyunits.convert(
+                self.number_of_tubes * c.pi * self.tube_inner_diameter**2,
+                to_units=tube.area.get_units(),
+            ),
             doc="Tube side cross-sectional area",
         )
         # Need to account for area occupied by tubes
         self.shell_side_xsec_area_calc = Constraint(
             expr=4 * shell.area
-            == c.pi
-            * (
-                self.shell_diameter**2
-                - self.number_of_tubes * self.tube_outer_diameter**2
+            == pyunits.convert(
+                c.pi
+                * (
+                    self.shell_diameter**2
+                    - self.number_of_tubes * self.tube_outer_diameter**2
+                ),
+                to_units=shell.area.get_units(),
             ),
             doc="Shell side cross-sectional area",
         )
@@ -261,6 +259,14 @@ class ShellAndTube1DData(HeatExchanger1DData):
         hot_side_units = (
             self.hot_side.config.property_package.get_metadata().get_derived_units
         )
+
+        # Each film coefficient is based on the surface wetted by its fluid.
+        if self.config.shell_is_hot:
+            hot_diameter = self.tube_outer_diameter
+            cold_diameter = self.tube_inner_diameter
+        else:
+            hot_diameter = self.tube_inner_diameter
+            cold_diameter = self.tube_outer_diameter
 
         # Performance variables
         self.hot_side_heat_transfer_coefficient = Var(
@@ -294,7 +300,7 @@ class ShellAndTube1DData(HeatExchanger1DData):
                 self.hot_side_heat_transfer_coefficient[t, x]
                 * self.number_of_tubes
                 * c.pi
-                * self.tube_outer_diameter
+                * hot_diameter
                 * (
                     self.hot_side.properties[t, x].temperature
                     - self.temperature_wall[t, x]
@@ -314,7 +320,7 @@ class ShellAndTube1DData(HeatExchanger1DData):
                 self.cold_side_heat_transfer_coefficient[t, x]
                 * self.number_of_tubes
                 * c.pi
-                * self.tube_inner_diameter
+                * cold_diameter
                 * (
                     self.temperature_wall[t, x]
                     - pyunits.convert(
