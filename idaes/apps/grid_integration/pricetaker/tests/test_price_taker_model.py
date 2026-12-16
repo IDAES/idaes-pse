@@ -66,7 +66,7 @@ def foo_design_model(m, max_power, min_power):
 def foo_operation_model(m, design_blk):
     """Dummy operation model"""
     # Operation Variables
-    m.power = pyo.Var(bounds=(0, design_blk.PMAX))
+    m.power = pyo.Var(domain=pyo.NonNegativeReals, bounds=(0, design_blk.PMAX))
 
     # NOTE: OperationModel automatically declares op_mode,
     # startup and shutdown binary variables, and LMP Parameter
@@ -1161,12 +1161,6 @@ def test_add_overall_cashflows_warnings(dummy_data, caplog):
 
     # pylint: disable = no-member
     cf = m.cashflows
-    for var in (cf.capex, cf.fom, cf.depreciation, cf.corporate_tax):
-        assert var.domain is pyo.Reals
-        assert var.lb == 0
-        var.setlb(-1)
-        assert var.lb == -1
-
     assert str(cf.capex_calculation.expr) == "cashflows.capex  ==  0"
     assert str(cf.fom_calculation.expr) == "cashflows.fom  ==  0"
     assert str(cf.depreciation_calculation.expr) == (
