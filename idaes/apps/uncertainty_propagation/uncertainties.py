@@ -11,28 +11,21 @@
 # for full copyright and license information.
 #################################################################################
 
-import idaes
-import os
-import pandas as pd
-import numpy as np
-from scipy import sparse
-import pyomo.contrib.parmest.parmest as parmest
-from pyomo.environ import *
-from pyomo.opt import SolverFactory
-import shutil
+"""Estimate parameter uncertainty and propagate it through Pyomo models."""
+
 import logging
 from collections import namedtuple
-from idaes.apps.uncertainty_propagation.sens import (
-    SensitivityInterface,
-    get_dsdp,
-    get_dfds_dcds,
-)
-from functools import singledispatch
 from collections.abc import Callable
-from pyomo.common.deprecation import deprecation_warning
+from functools import singledispatch
 
-# will replace with pyomo
-# (Pyomo PR 1613: https://github.com/pyomo/pyomo/pull/1613/)
+import numpy as np
+import pandas as pd
+import pyomo.contrib.parmest.parmest as parmest
+from pyomo.common.deprecation import deprecation_warning
+from pyomo.environ import Block, Constraint
+from scipy import sparse
+
+from idaes.apps.uncertainty_propagation.sens import get_dsdp, get_dfds_dcds
 
 logger = logging.getLogger("idaes.apps.uncertainty_propagation")
 
@@ -475,7 +468,7 @@ def propagate_uncertainty(
 
     Raises
     ------
-    Exception
+    TypeError
         if model_uncertain is neither 'ConcreteModel' nor 'function'.
     """
     # define Pyomo model
@@ -485,8 +478,9 @@ def propagate_uncertainty(
         else:
             model = model_uncertain()
     except TypeError as e:
-        raise """
-        model_uncertain must be either python function or Pyomo ConcreteModel"""
+        raise TypeError(
+            "model_uncertain must be either a Python callable or a Pyomo ConcreteModel"
+        ) from e
 
     # check and convert (optional) covariance matrix
     if isinstance(cov, np.ndarray):
@@ -501,15 +495,15 @@ def propagate_uncertainty(
         raise ValueError("cov must be square")
 
     if cov_.shape[0] != len(theta_names):
-        raise ValueError("""cov must be a n x n matrix or dataframe where 
+        raise ValueError("""cov must be a n x n matrix or dataframe where
                          n = len(theta_names)""")
 
     if len(theta_names) != len(theta):
-        raise ValueError("""theta_names and theta must have the same number 
+        raise ValueError("""theta_names and theta must have the same number
                           of elements""")
 
     # Remove all "'" in theta_names
-    theta_names, var_dic, variable_clean = clean_variable_name(theta_names)
+    theta_names, var_dic, _ = clean_variable_name(theta_names)
     for v in theta_names:
         model.find_component(var_dic[v]).setlb(theta[v])
         model.find_component(var_dic[v]).setub(theta[v])
@@ -517,7 +511,7 @@ def propagate_uncertainty(
     # and the column,row names
     dsdp, col = get_dsdp(model, theta_names, theta, var_dic, tee, solver_options)
     dsdp = dsdp.toarray().T  # change shape, Nvar by Ntheta
-    gradient_f, gradient_c, col, row, line_dic = get_dfds_dcds(
+    gradient_f, gradient_c, col, row, _ = get_dfds_dcds(
         model, theta_names, tee, solver_options
     )
     num_constraints = len(
@@ -545,7 +539,7 @@ def propagate_uncertainty(
     assert propagation_f.shape == (
         1,
         1,
-    ), """propagation_f should be 
+    ), """propagation_f should be
     a 1 x 1 matrix. Something is wrong if you are seeing this..."""
 
     # convert to scalar
@@ -558,19 +552,6 @@ def propagate_uncertainty(
         list(model.component_data_objects(Constraint, active=True, descend_into=True))
     )
     if num_constraints > 0:
-        # gradient_c rearrange.
-        # k_aug sparse form is [col_idx, row_idx, val] with index starts from 1
-        # python sparse form is [row_idx, col_idx, val] with index starts from 0
-        # note: variable 'row' from get_dfds_dcds includes objecive function
-        # name. i.e, Ncon = len(row)-1
-        """
-        row_idx = gradient_c[:,1]-1
-        col_idx = gradient_c[:,0]-1
-        data = gradient_c[:,2]
-        gradient_c
-        = sparse.csr_matrix((data, (row_idx, col_idx)),
-                             shape=(len(row)-1, len(col)))
-        """
         # step 1. dc/ds*ds/dp
         # [Ncon x (Nx + Np)] x [(Nx + Np] x Np] = [Ncon x Np] matrix
         cssp = np.matmul(gradient_c.toarray(), dsdp)
@@ -638,14 +619,14 @@ def clean_variable_name(theta_names):
     var_dic = {}
     theta_names_out = []
     clean = False
-    for i in range(len(theta_names)):
-        theta_tmp = theta_names[i].replace("'", "")
+    for name in theta_names:
+        theta_tmp = name.replace("'", "")
         theta_tmp = theta_tmp.replace(" ", "")
         theta_names_out.append(theta_tmp)
-        var_dic[theta_tmp] = theta_names[i]
-        if "'" in theta_names[i] or " " in theta_names[i]:
-            logger.warning(theta_names[i] + " includes ' or space.")
-            logger.warning("The cleaned name: " + theta_tmp)
+        var_dic[theta_tmp] = name
+        if "'" in name or " " in name:
+            logger.warning("%s includes ' or space.", name)
+            logger.warning("The cleaned name: %s", theta_tmp)
             clean = True
     if clean:
         logger.warning("All ' and spaces in theta_names are removed.")

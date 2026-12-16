@@ -139,3 +139,18 @@ def test_functionality_WurtziteLattice(construct_WurtziteLattice):
     assert areEqual(lattice.getUniqueLayerCount("0001"), 2, 1e-4)
     assert areEqual(lattice.getUniqueLayerCount("1100"), 2, 1e-4)
     assert areEqual(lattice.getUniqueLayerCount("1120"), 1, 1e-4)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("indices", ["11", "1a1", 111])
+@pytest.mark.parametrize(
+    "method",
+    ["alignedWith", "getLayerSpacing", "getShellSpacing", "getUniqueLayerCount"],
+)
+def test_invalid_miller_indices(method, indices):
+    lattice = DiamondLattice(1.0)
+    with pytest.raises(ValueError, match="direction is not correct"):
+        if method == "alignedWith":
+            DiamondLattice.alignedWith(1.0, indices)
+        else:
+            getattr(lattice, method)(indices)
