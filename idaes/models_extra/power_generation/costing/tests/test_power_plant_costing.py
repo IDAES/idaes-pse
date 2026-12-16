@@ -24,6 +24,7 @@ import pyomo.environ as pyo
 import pytest
 from idaes.core import FlowsheetBlock, UnitModelBlock, UnitModelCostingBlock
 from idaes.core.solvers import get_solver
+import idaes.core.util.scaling as iscale
 from idaes.core.util.model_diagnostics import DiagnosticsToolbox
 from idaes.core.util.model_statistics import degrees_of_freedom
 from idaes.models_extra.power_generation.costing.power_plant_costing import (
@@ -2926,3 +2927,82 @@ def test_OM_costing():
     assert pytest.approx(182.98, abs=0.1) == (
         pyo.value(m.fs.costing.total_variable_OM_cost[0])
     )
+
+
+@pytest.fixture
+def unit_costs():
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.costing = PowerPlantCosting(tech=2)
+    m.fs.generator = UnitModelBlock()
+    m.fs.generator.power = pyo.Var(initialize=100, units=pyunits.MW)
+    m.fs.generator.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=m.fs.costing,
+        costing_method=PowerPlantCostingData.get_sCO2_unit_cost,
+        costing_method_arguments={
+            "equipment": "Generator",
+            "scaled_param": m.fs.generator.power,
+        },
+    )
+    m.fs.asu = UnitModelBlock()
+    m.fs.asu.flow = pyo.Var(initialize=13078, units=pyunits.ton / pyunits.d)
+    m.fs.asu.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=m.fs.costing,
+        costing_method=PowerPlantCostingData.get_ASU_cost,
+        costing_method_arguments={"scaled_param": m.fs.asu.flow},
+    )
+    return m
+
+
+@pytest.mark.parametrize(
+    "power, message",
+    [
+        (1, "below the lower bound"),
+        (100, "within the bounds"),
+        (1000, "above the upper bound"),
+    ],
+)
+@pytest.mark.unit
+def test_sco2_bounds(unit_costs, power, message, caplog):
+    fs = unit_costs.fs
+    fs.generator.costing.scaled_param.set_value(power)
+    caplog.clear()
+    fs.costing.check_sCO2_costing_bounds()
+    output = caplog.text
+    assert fs.generator.costing.name in output
+    assert message in output
+    assert caplog.records[-1].levelname == ("INFO" if power == 100 else "WARNING")
+    assert fs.asu.costing.name not in output
+
+
+@pytest.mark.unit
+def test_unit_cost_initialization_and_scaling(unit_costs):
+    fs = unit_costs.fs
+    for block in (fs.generator.costing, fs.asu.costing):
+        expected = pyo.value(
+            pyunits.convert(block.ref_cost, to_units=pyunits.MUSD_2018)
+        )
+        for cost in (block.bare_erected_cost, block.total_plant_cost):
+            assert 0 < cost.value < 1e4
+            assert cost.value == pytest.approx(expected)
+    generator = fs.generator.costing
+    assert generator.equipment_cost.value == pytest.approx(
+        generator.bare_erected_cost.value
+    )
+    for constraint in (generator.bare_erected_cost_eq, generator.total_plant_cost_eq):
+        assert iscale.get_constraint_transform_applied_scaling_factor(constraint) == 1e3
+
+
+@pytest.mark.parametrize("unit", ["generator", "asu"])
+@pytest.mark.unit
+def test_duplicate_costing(unit_costs, unit):
+    block = getattr(unit_costs.fs, unit).costing
+    with pytest.raises(AttributeError, match="already has a costing block"):
+        block.config.costing_method(block, **block.config.costing_method_arguments)
+    parent = block.parent_block()
+    parent.other = pyo.Block()
+    parent.other.config = block.config
+    with pytest.raises(AttributeError, match="already has a costing block"):
+        block.config.costing_method(
+            parent.other, **block.config.costing_method_arguments
+        )

@@ -54,6 +54,19 @@ _log = idaeslog.getLogger(__name__)
 # -----------------------------------------------------------------------------
 
 
+def _check_duplicate_costing(costing):
+    # UnitModelCostingBlock registers itself before calling the costing method.
+    package = costing.config.flowsheet_costing_block
+    if hasattr(costing, "library") or costing.parent_block() in [
+        block.parent_block()
+        for block in package._registered_unit_costing  # pylint: disable=protected-access
+        if block is not costing
+    ]:
+        raise AttributeError(
+            f"{costing.parent_block().name} already has a costing block"
+        )
+
+
 @declare_process_block_class("PowerPlantCosting")
 class PowerPlantCostingData(QGESSCostingData):
     # Register currency and conversion rates based on CEPCI
@@ -103,16 +116,7 @@ class PowerPlantCostingData(QGESSCostingData):
 
         Cost is in M$
         """
-        # check to see if a costing block already exists
-        if (
-            self.parent_block().name
-            in self.config.flowsheet_costing_block._registered_unit_costing  # pylint: disable=protected-access
-        ):
-            raise AttributeError(
-                "{} already has an attribute costing. "
-                "Check that you are not calling get_costing"
-                " twice on the same model".format(self.name)
-            )
+        _check_duplicate_costing(self)
 
         # define costing library
         self.library = "sCO2"
@@ -227,22 +231,25 @@ class PowerPlantCostingData(QGESSCostingData):
             units=pyunits.dimensionless,
         )
 
+        initial_cost = pyunits.convert_value(
+            value(self.ref_cost), from_units=pyunits.USD_2017, to_units=CEPCI_units
+        )
         self.equipment_cost = Var(
-            initialize=self.ref_cost,
+            initialize=initial_cost,
             bounds=(0, 1e4),
             doc="equipment cost of sCO2 unit in $MM",
             units=CEPCI_units,
         )
 
         self.bare_erected_cost = Var(
-            initialize=self.ref_cost,
+            initialize=initial_cost,
             bounds=(0, 1e4),
             doc="bare erected cost of sCO2 unit" "in $MM",
             units=CEPCI_units,
         )
 
         self.total_plant_cost = Var(
-            initialize=self.ref_cost,
+            initialize=initial_cost,
             bounds=(0, 1e4),
             doc="total plant cost of sCO2 unit" "in $MM",
             units=CEPCI_units,
@@ -341,35 +348,27 @@ class PowerPlantCostingData(QGESSCostingData):
             self.bare_erected_cost_eq, 1e3, overwrite=False
         )
         iscale.constraint_scaling_transform(
-            self.bare_erected_cost_eq, 1e3, overwrite=False
+            self.total_plant_cost_eq, 1e3, overwrite=False
         )
 
     def check_sCO2_costing_bounds(b):
         # load sCO2 costing dictionary
         sCO2_costing_params = load_sCO2_costing_dictionary()
         # This method accepts a flowsheet-level costing block
-        for o in b.parent_block().component_objects(descend_into=False):
-            # look for costing blocks
-            if o.name in [block.name for block in b._registered_unit_costing]:
-                if o.library == "sCO2":
-                    equipment = o.equipment
-                    lower_bound = sCO2_costing_params[equipment]["Lower Bound"]
-                    upper_bound = sCO2_costing_params[equipment]["Upper Bound"]
-                    if value(o.scaled_param) < lower_bound:
-                        print(
-                            """%s: The scaled parameter (%f) is below the lower
-                            bound (%f)."""
-                            % (value(o.name), value(o.scaled_param), lower_bound)
-                        )
-                    elif value(o.scaled_param) > upper_bound:
-                        print(
-                            """%s: The scaled parameter (%f) is above the upper
-                            bound (%f)."""
-                            % (value(o.name), value(o.scaled_param), upper_bound)
-                        )
-                    else:
-                        print("""%s: The scaled parameter is within the
-                            bounds.""" % value(o.name))
+        for o in b._registered_unit_costing:
+            if getattr(o, "library", None) == "sCO2":
+                params = sCO2_costing_params[o.equipment]
+                scaled = value(o.scaled_param)
+                if scaled < params["Lower Bound"]:
+                    _log.warning(
+                        f"{o.name}: The scaled parameter ({scaled:f}) is below the lower bound ({params['Lower Bound']:f})."
+                    )
+                elif scaled > params["Upper Bound"]:
+                    _log.warning(
+                        f"{o.name}: The scaled parameter ({scaled:f}) is above the upper bound ({params['Upper Bound']:f})."
+                    )
+                else:
+                    _log.info(f"{o.name}: The scaled parameter is within the bounds.")
 
     # -----------------------------------------------------------------------------
     # Air Separation Unit Costing Library
@@ -387,16 +386,7 @@ class PowerPlantCostingData(QGESSCostingData):
             "Project": 0.110,
         }
 
-        # check to see if a costing block already exists
-        if (
-            self.parent_block().name
-            in self.config.flowsheet_costing_block._registered_unit_costing  # pylint: disable=protected-access
-        ):
-            raise AttributeError(
-                "{} already has an attribute costing. "
-                "Check that you are not calling get_costing"
-                " twice on the same model".format(self.name)
-            )
+        _check_duplicate_costing(self)
 
         # define costing library
         self.library = "ASU"
@@ -454,15 +444,18 @@ class PowerPlantCostingData(QGESSCostingData):
         )
 
         # define variables
+        initial_cost = pyunits.convert_value(
+            value(self.ref_cost), from_units=pyunits.USD_2008_Nov, to_units=CEPCI_units
+        )
         self.bare_erected_cost = Var(
-            initialize=params["Reference Cost"],
+            initialize=initial_cost,
             bounds=(0, 1e4),
             doc="scaled bare erected cost in $MM",
             units=CEPCI_units,
         )
 
         self.total_plant_cost = Var(
-            initialize=params["Reference Cost"],
+            initialize=initial_cost,
             bounds=(0, 1e4),
             doc="total plant cost in $MM",
             units=CEPCI_units,
