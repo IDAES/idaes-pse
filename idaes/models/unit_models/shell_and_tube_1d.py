@@ -19,6 +19,7 @@ This model derives from the HeatExchanger1D unit model.
 # Import Pyomo libraries
 from pyomo.environ import (
     Block,
+    ComponentMap,
     Var,
     check_optimal_termination,
     Constraint,
@@ -38,6 +39,7 @@ from idaes.core.util.constants import Constants as c
 from idaes.core.util import scaling as iscale
 from idaes.core.util.tables import create_stream_table_dataframe
 from idaes.core.solvers import get_solver
+from idaes.core.scaling import CustomScalerBase, DefaultScalingRecommendation
 from idaes.core.initialization import SingleControlVolumeUnitInitializer
 import idaes.logger as idaeslog
 
@@ -45,6 +47,118 @@ __author__ = "Jaffer Ghouse"
 
 # Set up logger
 _log = idaeslog.getLogger(__name__)
+
+
+def _get_shell_and_tube(model):
+    if model.config.shell_is_hot:
+        return model.hot_side, model.cold_side
+    return model.cold_side, model.hot_side
+
+
+class ShellAndTube1DScaler(CustomScalerBase):
+    """
+    Modular scaler for ShellAndTube1D.
+
+    Supply a length scaling factor. The shell cross section is scaled from the
+    gross shell area using the shell diameter, and the tube cross section is
+    scaled from the tube count and inner diameter. Users can provide scaling
+    factors for these design variables and the film coefficients.
+    """
+
+    DEFAULT_SCALING_FACTORS = {
+        "length": DefaultScalingRecommendation.userInputRequired,
+        "shell_diameter": DefaultScalingRecommendation.userInputRecommended,
+        "tube_outer_diameter": DefaultScalingRecommendation.userInputRecommended,
+        "tube_inner_diameter": DefaultScalingRecommendation.userInputRecommended,
+        "number_of_tubes": DefaultScalingRecommendation.userInputRecommended,
+        "hot_side_heat_transfer_coefficient": DefaultScalingRecommendation.userInputRecommended,
+        "cold_side_heat_transfer_coefficient": DefaultScalingRecommendation.userInputRecommended,
+    }
+
+    def variable_scaling_routine(
+        self, model, overwrite: bool = False, submodel_scalers: ComponentMap = None
+    ):
+        for var in (
+            model.length,
+            model.shell_diameter,
+            model.tube_outer_diameter,
+            model.tube_inner_diameter,
+            model.number_of_tubes,
+        ):
+            self.scale_variable_by_default(var, overwrite=overwrite)
+        self.scale_variable_by_definition_constraint(
+            model.cold_side.length, model.length_equality, overwrite=overwrite
+        )
+        for idx, wall_temperature in model.temperature_wall.items():
+            self.scale_variable_by_units(wall_temperature, overwrite=overwrite)
+            self.scale_variable_by_default(
+                model.hot_side_heat_transfer_coefficient[idx], overwrite=overwrite
+            )
+            self.scale_variable_by_default(
+                model.cold_side_heat_transfer_coefficient[idx], overwrite=overwrite
+            )
+
+        shell, tube = _get_shell_and_tube(model)
+        submodel_scalers = ComponentMap(submodel_scalers or {})
+        shell_d_sf = self.get_scaling_factor(model.shell_diameter, default=1)
+        shell_area_nominal = pyunits.convert_value(
+            0.25 * c.pi / shell_d_sf**2,
+            from_units=pyunits.get_units(model.shell_diameter) ** 2,
+            to_units=pyunits.get_units(shell.area),
+        )
+        self.set_variable_scaling_factor(
+            shell.area, 1 / shell_area_nominal, overwrite=overwrite
+        )
+        self.scale_variable_by_definition_constraint(
+            tube.area, model.tube_side_xsec_area_calc, overwrite=overwrite
+        )
+        for side in (shell, tube):
+            # With overwrite enabled the control volume requires explicit
+            # defaults even for geometry already scaled by the unit model.
+            if overwrite and side not in submodel_scalers:
+                scaler = side.default_scaler(**self.config)
+                scaler.default_scaling_factors.update(
+                    area=self.get_scaling_factor(side.area),
+                    length=self.get_scaling_factor(side.length),
+                )
+                submodel_scalers[side] = scaler
+            self.call_submodel_scaler_method(
+                side,
+                method="variable_scaling_routine",
+                submodel_scalers=submodel_scalers,
+                overwrite=overwrite,
+            )
+
+    def constraint_scaling_routine(
+        self, model, overwrite: bool = False, submodel_scalers: ComponentMap = None
+    ):
+        shell, tube = _get_shell_and_tube(model)
+        for side, constraint in (
+            (shell, model.shell_side_xsec_area_calc),
+            (tube, model.tube_side_xsec_area_calc),
+        ):
+            self.call_submodel_scaler_method(
+                side,
+                method="constraint_scaling_routine",
+                submodel_scalers=submodel_scalers,
+                overwrite=overwrite,
+            )
+            self.scale_constraint_by_component(
+                constraint, side.area, overwrite=overwrite
+            )
+        self.scale_constraint_by_component(
+            model.length_equality, model.length, overwrite=overwrite
+        )
+        # Both films and the heat balance are written in hot-side power per length.
+        for constraint in (
+            model.hot_side_heat_transfer_eq,
+            model.cold_side_heat_transfer_eq,
+            model.heat_conservation,
+        ):
+            for idx, condata in constraint.items():
+                self.scale_constraint_by_component(
+                    condata, model.hot_side.heat[idx], overwrite=overwrite
+                )
 
 
 class ShellAndTubeInitializer(SingleControlVolumeUnitInitializer):
@@ -154,6 +268,7 @@ class ShellAndTube1DData(HeatExchanger1DData):
     """1D Shell and Tube HX Unit Model Class."""
 
     default_initializer = ShellAndTubeInitializer
+    default_scaler = ShellAndTube1DScaler
 
     CONFIG = HeatExchanger1DData.CONFIG(implicit=True)
     CONFIG.declare(
@@ -193,10 +308,8 @@ class ShellAndTube1DData(HeatExchanger1DData):
             self.hot_side.config.property_package.get_metadata().get_derived_units
         )
 
-        @self.Constraint(
-            self.flowsheet().time, doc="Equating hot and cold side lengths"
-        )
-        def length_equality(self, t):
+        @self.Constraint(doc="Equating hot and cold side lengths")
+        def length_equality(self):
             return (
                 pyunits.convert(
                     self.cold_side.length, to_units=hot_side_units("length")
@@ -204,13 +317,7 @@ class ShellAndTube1DData(HeatExchanger1DData):
                 == self.hot_side.length
             )
 
-        # Get hot and cold sides
-        if self.config.shell_is_hot:
-            shell = self.hot_side
-            tube = self.cold_side
-        else:
-            shell = self.cold_side
-            tube = self.hot_side
+        shell, tube = _get_shell_and_tube(self)
 
         # New Unit model variables and constraints
         self.shell_diameter = Var(
