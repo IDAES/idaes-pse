@@ -17,6 +17,7 @@ Author: Andrew Lee
 """
 
 import pytest
+from copy import deepcopy
 from sys import modules
 from unittest.mock import MagicMock
 
@@ -36,6 +37,7 @@ from pyomo.util.check_units import assert_units_consistent
 
 from idaes.core import declare_process_block_class, LiquidPhase, VaporPhase, SolidPhase
 from idaes.models.properties.modular_properties.eos import ceos
+from idaes.models.properties.modular_properties.examples import BT_PR
 from idaes.models.properties.modular_properties.eos.ceos import Cubic, CubicType
 from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterBlock,
@@ -234,8 +236,8 @@ Bv_eq = 0.0788309
 
 Hl = -212.211
 Hv = -779.305
-Ul = Hl - 8.314 * 300 * (Zl - 1)
-Uv = Hv - 8.314 * 300 * (Zv - 1)
+Ul = Hl - value(const.gas_constant) * 300 * Zl
+Uv = Hv - value(const.gas_constant) * 300 * Zv
 
 
 @pytest.mark.unit
@@ -838,12 +840,65 @@ def test_dens_mol_phase(m):
 @pytest.mark.skipif(not cubic_roots_available(), reason="Cubic functions not available")
 @pytest.mark.unit
 def test_energy_internal_mol_phase(m):
+    m.props[1].enth_mol_phase["Vap"].set_value(Hv)
+    m.props[1].enth_mol_phase["Liq"].set_value(Hl)
     assert pytest.approx(Uv, rel=1e-4) == value(
         Cubic.energy_internal_mol_phase(m.props[1], "Vap")
     )
     assert pytest.approx(Ul, rel=1e-4) == value(
         Cubic.energy_internal_mol_phase(m.props[1], "Liq")
     )
+
+
+@pytest.mark.skipif(not cubic_roots_available(), reason="Cubic functions not available")
+@pytest.mark.unit
+@pytest.mark.parametrize("cubic_type", [CubicType.PR, CubicType.SRK])
+@pytest.mark.parametrize("include_formation", [False, True])
+def test_internal_energy_identity(cubic_type, include_formation):
+    config = deepcopy(BT_PR.configuration)
+    config["include_enthalpy_of_formation"] = include_formation
+    for phase in config["phases"].values():
+        phase["equation_of_state_options"]["type"] = cubic_type
+    config["parameter_data"][cubic_type.name + "_kappa"] = config["parameter_data"].pop(
+        "PR_kappa"
+    )
+
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**config)
+    m.props = m.params.build_state_block([1], defined_state=True)
+    b = m.props[1]
+    b.temperature.set_value(350)
+    b.pressure.set_value(101325)
+
+    b.mole_frac_phase_comp[:, :].set_value(0.5)
+
+    def total_energy(p, j, dn):
+        # Perturb one species in an initially equimolar, one-mole mixture.
+        for i in b.component_list:
+            n = 0.5 + dn if i == j else 0.5
+            b.mole_frac_phase_comp[p, i].set_value(n / (1 + dn))
+        return (1 + dn) * value(b.enth_mol_phase[p] - b.pressure / b.dens_mol_phase[p])
+
+    for p in b.phase_list:
+        u = value(b.energy_internal_mol_phase[p])
+        pv = value(b.pressure / b.dens_mol_phase[p])
+        assert value(b.enth_mol_phase[p]) - u == pytest.approx(pv)
+        assert pv == pytest.approx(
+            value(b.compress_fact_phase[p] * const.gas_constant * b.temperature)
+        )
+        assert value(
+            sum(
+                b.mole_frac_phase_comp[p, j] * b.energy_internal_mol_phase_comp[p, j]
+                for j in b.component_list
+            )
+        ) == pytest.approx(u)
+
+        dn = 1e-4
+        for j in b.component_list:
+            partial = value(b.energy_internal_mol_phase_comp[p, j])
+            derivative = (total_energy(p, j, dn) - total_energy(p, j, -dn)) / (2 * dn)
+            b.mole_frac_phase_comp[:, :].set_value(0.5)
+            assert partial == pytest.approx(derivative, rel=1e-7)
 
 
 @pytest.mark.skipif(not cubic_roots_available(), reason="Cubic functions not available")

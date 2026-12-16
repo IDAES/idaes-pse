@@ -222,7 +222,7 @@ conditions, and thus corresponding constraints  should be included,
         self.set_default_scaling("temperature_dew", 1e-1)
         self.set_default_scaling("temperature_bubble", 1e-1)
         self.set_default_scaling("flow_mol_phase", 1e-2)
-        self.set_default_scaling("density_mol", 1)
+        self.set_default_scaling("dens_mol", 1)
         self.set_default_scaling("pressure", 1e-6)
         self.set_default_scaling("pressure_sat", 1e-6)
         self.set_default_scaling("pressure_dew", 1e-6)
@@ -1292,6 +1292,7 @@ class ActivityCoeffStateBlockData(StateBlockData):
     def _density_mol(self):
         self.dens_mol = Var(
             self.params.phase_list,
+            initialize=lambda b, p: 11.1e3 if p == "Liq" else 40,
             doc="Molar density",
             units=pyunits.mol / pyunits.m**3,
         )
@@ -1307,7 +1308,7 @@ class ActivityCoeffStateBlockData(StateBlockData):
                     "{}. Please provide value or expression to "
                     "compute the liquid density".format(self.name)
                 )
-                return self.dens_mol[p] == 11.1e3  # mol/m3
+                return self.dens_mol[p] == 11.1e3 * pyunits.mol / pyunits.m**3
 
         try:
             # Try to build constraint
@@ -1346,14 +1347,13 @@ class ActivityCoeffStateBlockData(StateBlockData):
 
         def rule_energy_internal_mol_phase_comp(b, p, j):
             if p == "Vap":
-                return b.energy_internal_mol_phase_comp[p, j] == b.enth_mol_phase_comp[
-                    p, j
-                ] - const.gas_constant * (b.temperature - b.params.temperature_ref)
+                pv = const.gas_constant * b.temperature
             else:
-                return (
-                    b.energy_internal_mol_phase_comp[p, j]
-                    == b.enth_mol_phase_comp[p, j]
-                )
+                pv = b.pressure / b.dens_mol[p]
+            return (
+                b.energy_internal_mol_phase_comp[p, j]
+                == b.enth_mol_phase_comp[p, j] - pv
+            )
 
         self.eq_energy_internal_mol_phase_comp = Constraint(
             self.params._phase_component_set, rule=rule_energy_internal_mol_phase_comp
@@ -1610,22 +1610,7 @@ class ActivityCoeffStateBlockData(StateBlockData):
             try:
 
                 def rule_material_density_terms(b, p, j):
-                    if p == "Liq":
-                        if j in self.params.component_list:
-                            return (
-                                self.density_mol[p]
-                                * self.mole_frac_phase_comp["Liq", j]
-                            )
-                        else:
-                            return 0
-                    elif p == "Vap":
-                        if j in self.params.component_list:
-                            return (
-                                self.density_mol[p]
-                                * self.mole_frac_phase_comp["Vap", j]
-                            )
-                        else:
-                            return 0
+                    return b.dens_mol[p] * b.mole_frac_phase_comp[p, j]
 
                 self.material_density_terms = Expression(
                     self.params.phase_list,
@@ -1637,19 +1622,12 @@ class ActivityCoeffStateBlockData(StateBlockData):
         return self.material_density_terms[p, j]
 
     def get_energy_density_terms(self, p):
-        """Create enthalpy density terms."""
+        """Create energy density terms."""
         if not self.is_property_constructed("energy_density_terms"):
             try:
 
                 def rule_energy_density_terms(b, p):
-                    if p == "Liq":
-                        return (
-                            self.density_mol[p] * self.energy_internal_mol_phase["Liq"]
-                        )
-                    elif p == "Vap":
-                        return (
-                            self.density_mol[p] * self.energy_internal_mol_phase["Vap"]
-                        )
+                    return b.dens_mol[p] * b.energy_internal_mol_phase[p]
 
                 self.energy_density_terms = Expression(
                     self.params.phase_list, rule=rule_energy_density_terms
@@ -2172,10 +2150,10 @@ class ActivityCoeffStateBlockData(StateBlockData):
                     )
                     iscale.constraint_scaling_transform(c, s, overwrite=False)
 
-        if self.is_property_constructed("density_mol"):
-            for c in self.eq_density_mol.values():
+        if self.is_property_constructed("dens_mol"):
+            for p, c in self.density_mol_calculation.items():
                 sf = iscale.get_scaling_factor(
-                    self.density_mol, default=1, warning=True
+                    self.dens_mol[p], default=1, warning=True
                 )
                 iscale.constraint_scaling_transform(c, sf, overwrite=False)
 

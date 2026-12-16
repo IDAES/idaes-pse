@@ -16,6 +16,8 @@ Tests for eNRTL methods
 Author: Andrew Lee
 """
 
+from copy import deepcopy
+
 import pytest
 
 from pyomo.environ import (
@@ -90,6 +92,34 @@ configuration = {
     "pressure_ref": 1e5,
     "temperature_ref": 300,
 }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("state_components", [StateIndex.true, StateIndex.apparent])
+@pytest.mark.parametrize("property_basis", ["true", "apparent"])
+def test_internal_energy_identity(state_components, property_basis):
+    def enthalpy(b, j, T):
+        return 1000 * pyunits.J / pyunits.mol
+
+    config = deepcopy(configuration)
+    config["state_components"] = state_components
+    config["phases"]["Liq"]["equation_of_state_options"] = {
+        "property_basis": property_basis
+    }
+    for component in config["components"].values():
+        component["enth_mol_liq_comp"] = enthalpy
+        if component["type"] is Apparent:
+            component["dens_mol_liq_comp"] = dummy_method
+
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**config)
+    m.props = m.params.build_state_block([1], defined_state=True)
+    b = m.props[1]
+    b.temperature.set_value(320)
+    b.pressure.set_value(2e5)
+    assert value(
+        b.enth_mol_phase["Liq"] - b.energy_internal_mol_phase["Liq"]
+    ) == pytest.approx(value(b.pressure / b.dens_mol_phase["Liq"]))
 
 
 class TestParameters(object):

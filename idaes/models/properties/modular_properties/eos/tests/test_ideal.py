@@ -22,9 +22,10 @@ import re
 
 from pyomo.environ import ConcreteModel, log, Var, units as pyunits, value
 from pyomo.core.expr.compare import compare_expressions
-from pyomo.util.check_units import assert_units_equivalent
+from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 
 from idaes.core import (
+    Component,
     declare_process_block_class,
     LiquidPhase,
     VaporPhase,
@@ -32,9 +33,12 @@ from idaes.core import (
     Solute,
     Solvent,
     Apparent,
+    Phase,
     PhaseType,
 )
+from idaes.models.properties.modular_properties.eos.eos_base import EoSBase
 from idaes.models.properties.modular_properties.eos.ideal import Ideal
+from idaes.models.properties.modular_properties.pure import Constant
 from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterBlock,
     GenericParameterData,
@@ -292,87 +296,115 @@ def test_dens_mol_phase_sol(m_sol):
 
 
 @pytest.mark.unit
-def test_energy_internal_mol_phase(m):
-    m.props[1].energy_internal_mol_phase_comp = Var(
-        m.params.phase_list, m.params.component_list
-    )
-
-    for p in m.params.phase_list:
-        assert str(Ideal.energy_internal_mol_phase(m.props[1], p)) == str(
-            sum(
-                m.props[1].mole_frac_phase_comp[p, j]
-                * m.props[1].energy_internal_mol_phase_comp[p, j]
-                for j in m.params.component_list
-            )
-        )
-
-
-@pytest.mark.unit
-def test_energy_internal_mol_phase_comp_no_h_form(m):
+@pytest.mark.parametrize("include_formation", [False, True])
+def test_energy_internal_mol_phase_comp(m, include_formation):
+    b = m.props[1]
+    b.vol_mol_phase = Var(m.params.phase_list, initialize=1e-4)
+    m.params.config.include_enthalpy_of_formation = include_formation
     for j in m.params.component_list:
-        m.params.config.include_enthalpy_of_formation = False
-        m.params.get_component(j).config.enth_mol_liq_comp = dummy_call
-        m.params.get_component(j).config.enth_mol_ig_comp = dummy_call
-
-        assert str(Ideal.energy_internal_mol_phase_comp(m.props[1], "Liq", j)) == str(
-            42.0
-        )
-        assert str(Ideal.energy_internal_mol_phase_comp(m.props[1], "Vap", j)) == str(
-            42.0
-            - pyunits.convert(
-                const.gas_constant,
-                to_units=pyunits.kg
-                * pyunits.m**2
-                / pyunits.s**2
-                / pyunits.mol
-                / pyunits.K,
-            )
-            * (m.props[1].temperature - m.params.temperature_ref)
-        )
-
-
-@pytest.mark.unit
-def test_energy_internal_mol_phase_comp_with_h_form(m):
-    for j in m.params.component_list:
-        m.params.config.include_enthalpy_of_formation = True
-        m.params.get_component(j).config.elemental_composition = {
-            "C": 1,
-            "He": 2,
-            "O": 4,
-        }
-        m.params.get_component(j).config.enth_mol_liq_comp = dummy_call
-        m.params.get_component(j).config.enth_mol_ig_comp = dummy_call
-
-        # For liquid phase, delta(n) should be 4 (2*He + 2*O2)
+        config = m.params.get_component(j).config
+        config.elemental_composition = {"C": 1, "He": 2, "O": 4}
+        config.enth_mol_liq_comp = dummy_call
+        config.enth_mol_ig_comp = dummy_call
         assert (
-            str(Ideal.energy_internal_mol_phase_comp(m.props[1], "Liq", j))
-            == "42.0 - 4.0*("
-            + str(Ideal.gas_constant(m.props[1]))
-            + ")*params.temperature_ref"
+            value(Ideal.energy_internal_mol_phase_comp(b, "Liq", j)) == 42 - 1e5 * 1e-4
         )
-        # For vapor phase, delta(n) should be 3 (2*He + 2*O2 - 1*component)
-        assert str(Ideal.energy_internal_mol_phase_comp(m.props[1], "Vap", j)) == str(
-            42.0
-            - pyunits.convert(
-                const.gas_constant,
-                to_units=pyunits.kg
-                * pyunits.m**2
-                / pyunits.s**2
-                / pyunits.mol
-                / pyunits.K,
-            )
-            * (m.props[1].temperature - m.params.temperature_ref)
-            - 3.0
-            * pyunits.convert(
-                const.gas_constant,
-                to_units=pyunits.kg
-                * pyunits.m**2
-                / pyunits.s**2
-                / pyunits.mol
-                / pyunits.K,
-            )
-            * m.params.temperature_ref
+        assert value(
+            Ideal.energy_internal_mol_phase_comp(b, "Vap", j)
+        ) == pytest.approx(42 - value(const.gas_constant) * 300)
+
+
+@pytest.mark.unit
+def test_energy_internal_invalid_phase(m):
+    m.params.Other = Phase()
+    with pytest.raises(
+        PropertyNotSupportedError, match="unrecognised phase name Other"
+    ):
+        Ideal.energy_internal_mol_phase(m.props[1], "Other")
+    with pytest.raises(
+        PropertyNotSupportedError, match="unrecognised phase name Other"
+    ):
+        Ideal.energy_internal_mol_phase_comp(m.props[1], "Other", "a")
+    with pytest.raises(ConfigurationError, match="expected a liquid or solid phase"):
+        EoSBase.energy_internal_mol_ls_comp_pure(m.props[1], "Vap", "a")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("include_formation", [False, True])
+@pytest.mark.parametrize(
+    "p,phase,method",
+    [
+        ("Vap", VaporPhase, "ig"),
+        ("Liq", LiquidPhase, "liq"),
+        ("Sol", SolidPhase, "sol"),
+    ],
+)
+def test_energy_internal_mol_phase(p, phase, method, include_formation):
+    def volume(b, j, T):
+        return 0.1 * pyunits.m**3 / pyunits.kmol
+
+    components = {
+        j: {
+            "type": Component,
+            f"enth_mol_{method}_comp": Constant,
+            "parameter_data": {
+                f"cp_mol_{method}_comp_coeff": (
+                    40,
+                    pyunits.J / pyunits.mol / pyunits.K,
+                ),
+                f"enth_mol_form_{method}_comp_ref": (hf, pyunits.J / pyunits.mol),
+            },
+        }
+        for j, hf in [("a", 1000), ("b", 2000)]
+    }
+    if p != "Vap":
+        components["a"][f"vol_mol_{method}_comp"] = volume
+        components["b"][f"dens_mol_{method}_comp"] = Constant
+        components["b"]["parameter_data"][f"dens_mol_{method}_comp_coeff"] = (
+            5000,
+            pyunits.mol / pyunits.m**3,
         )
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(
+        components=components,
+        phases={p: {"type": phase, "equation_of_state": Ideal}},
+        base_units={
+            "time": pyunits.s,
+            "length": pyunits.m,
+            "mass": pyunits.kg,
+            "amount": pyunits.kmol,
+            "temperature": pyunits.K,
+        },
+        state_definition=FTPx,
+        pressure_ref=1e5,
+        temperature_ref=300,
+        include_enthalpy_of_formation=include_formation,
+    )
+    m.props = m.params.build_state_block([1], defined_state=True)
+    b = m.props[1]
+    b.mole_frac_phase_comp[p, "a"].set_value(0.25)
+    b.mole_frac_phase_comp[p, "b"].set_value(0.75)
+
+    def per_mol(expr):
+        return value(pyunits.convert(expr, to_units=pyunits.J / pyunits.mol))
+
+    for T in (300, 350):
+        b.temperature.set_value(T)
+        h_ref = 40 * (T - 300) + (1750 if include_formation else 0)
+        v = 0.25 / 10000 + 0.75 / 5000
+        expected = h_ref - (value(const.gas_constant) * T if p == "Vap" else 1e5 * v)
+        for P in (1e5, 1e6):
+            b.pressure.set_value(P)
+            u = b.energy_internal_mol_phase[p]
+            assert per_mol(u) == pytest.approx(expected)
+            assert per_mol(b.enth_mol_phase[p] - u) == pytest.approx(
+                per_mol(b.pressure / b.dens_mol_phase[p])
+            )
+            for j in b.component_list:
+                assert per_mol(
+                    b.enth_mol_phase_comp[p, j] - b.energy_internal_mol_phase_comp[p, j]
+                ) == pytest.approx(per_mol(b.pressure / b.dens_mol_phase[p]))
+    assert_units_consistent(m)
 
 
 @pytest.mark.unit

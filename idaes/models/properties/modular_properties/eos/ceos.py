@@ -668,31 +668,9 @@ class Cubic(EoSBase):
         """
         Phase molar internal energy
         """
-        pobj = blk.params.get_phase(p)
-
-        cname = pobj._cubic_type.name
-        am = getattr(blk, cname + "_am")[p]
-        bm = getattr(blk, cname + "_bm")[p]
-        B = getattr(blk, cname + "_B")[p]
-        dam_dT = getattr(blk, cname + "_dam_dT")[p]
-        Z = blk.compress_fact_phase[p]
-
-        EoS_u = EoS_param[pobj._cubic_type]["u"]
-        EoS_w = EoS_param[pobj._cubic_type]["w"]
-        EoS_p = sqrt(EoS_u**2 - 4 * EoS_w)
-
-        # Derived from equation on pg. 120 in Properties of Gases and Liquids
-        # Departure function for U is similar to H minus the RT(Z-1) term
         return (
-            (blk.temperature * dam_dT - am)
-            * safe_log(
-                (2 * Z + B * (EoS_u + EoS_p)) / (2 * Z + B * (EoS_u - EoS_p)),
-                eps=eps_SL,
-            )
-        ) / (bm * EoS_p) + sum(
-            blk.mole_frac_phase_comp[p, j]
-            * EoSBase.energy_internal_mol_ig_comp_pure(blk, j)
-            for j in blk.components_in_phase(p)
+            blk.enth_mol_phase[p]
+            - blk.compress_fact_phase[p] * Cubic.gas_constant(blk) * blk.temperature
         )
 
     @staticmethod

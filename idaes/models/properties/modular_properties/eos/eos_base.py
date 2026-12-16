@@ -179,40 +179,9 @@ class EoSBase:
 
     @staticmethod
     def energy_internal_mol_ig_comp_pure(b, j):
-        # Method for calculating pure component U from H for ideal gases
-        units = b.params.get_metadata().derived_units
-        R = pyunits.convert(const.gas_constant, to_units=units.HEAT_CAPACITY_MOLE)
-
-        if cobj(b, j).parent_block().config.include_enthalpy_of_formation:
-            # First, need to determine correction between U_form and H_form
-            # U_form = H_form - delta_n*R*T
-            ele_comp = cobj(b, j).config.elemental_composition
-            if ele_comp is None:
-                raise ConfigurationError(
-                    "{} calculation of internal energy requires elemental "
-                    "composition of all species. Please set this using the "
-                    "elemental_composition argument in the component "
-                    "declaration ({}).".format(b.name, j)
-                )
-
-            delta_n = 0
-            for e, s in ele_comp.items():
-                # Check for any element which is vapor at standard state
-                if e in ["He", "Ne", "Ar", "Kr", "Xe", "Ra"]:
-                    delta_n += -s
-                elif e in ["F", "Cl", "H", "N", "O"]:
-                    delta_n += -s / 2  # These are diatomic at standard state
-
-            delta_n += 1  # One mole of gaseous compound is formed
-            dU_form = delta_n * R * b.params.temperature_ref
-        else:
-            dU_form = 0  # No heat of formation to correct
-
-        # For ideal gases, U = H - R(T-T_ref) + dU_form
         return (
             get_method(b, "enth_mol_ig_comp", j)(b, cobj(b, j), b.temperature)
-            - R * (b.temperature - b.params.temperature_ref)
-            + dU_form
+            - EoSBase.gas_constant(b) * b.temperature
         )
 
     @staticmethod
@@ -222,39 +191,16 @@ class EoSBase:
             mthd = get_method(b, "enth_mol_liq_comp", j)
         elif pobj.is_solid_phase():
             mthd = get_method(b, "enth_mol_sol_comp", j)
-
-        # Method for calculating pure component U from H for liquids & solids
-        units = b.params.get_metadata().derived_units
-        R = pyunits.convert(const.gas_constant, to_units=units.HEAT_CAPACITY_MOLE)
-
-        if cobj(b, j).parent_block().config.include_enthalpy_of_formation:
-            # First, need to determine correction between U_form and H_form
-            # U_form = H_form - delta_n*R*T
-            ele_comp = cobj(b, j).config.elemental_composition
-            if ele_comp is None:
-                raise ConfigurationError(
-                    "{} calculation of internal energy requires elemental "
-                    "composition of all species. Please set this using the "
-                    "elemental_composition argument in the component "
-                    "declaration ({}).".format(b.name, j)
-                )
-
-            delta_n = 0
-            for e, s in ele_comp.items():
-                # Check for any element which is vapor at standard state
-                if e in ["He", "Ne", "Ar", "Kr", "Xe", "Ra"]:
-                    delta_n += -s
-                elif e in ["F", "Cl", "H", "N", "O"]:
-                    delta_n += -s / 2  # These are diatomic at standard state
-            dU_form = delta_n * R * b.params.temperature_ref
-
-            # For ideal (incompressible) liquids and solids, U = H + dU_form
-            # pylint: disable-next=possibly-used-before-assignment
-            return mthd(b, cobj(b, j), b.temperature) + dU_form
         else:
-            # If not including heat of formation, U = H
-            # pylint: disable-next=possibly-used-before-assignment
-            return mthd(b, cobj(b, j), b.temperature)
+            raise ConfigurationError(
+                f"{b.name} expected a liquid or solid phase, received {p}."
+            )
+
+        # Ideal adds (P - P_ref) times the phase volume to component enthalpy.
+        return (
+            mthd(b, cobj(b, j), b.temperature)
+            - b.params.pressure_ref * b.vol_mol_phase[p]
+        )
 
     @staticmethod
     def enth_mol_phase(b, p):
