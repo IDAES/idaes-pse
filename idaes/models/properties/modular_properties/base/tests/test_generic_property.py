@@ -19,6 +19,8 @@ Author: Andrew Lee, Douglas Allan
 import functools
 import pytest
 import re
+from copy import deepcopy
+from math import log
 from sys import modules
 from types import MethodType
 
@@ -60,6 +62,11 @@ from idaes.core.base.property_meta import UnitSet
 from idaes.models.properties.modular_properties.phase_equil.henry import HenryType
 from idaes.models.properties.modular_properties.examples.BT_ideal import (
     configuration as BTconfig,
+)
+from idaes.models.properties.modular_properties.eos.enrtl import ENRTL
+from idaes.models.properties.modular_properties.eos.ideal import Ideal
+from idaes.models.properties.modular_properties.examples.enrtl_H2O_NaCl_KCl import (
+    configuration as electrolyte_config,
 )
 from idaes.models.unit_models.flash import Flash
 from idaes.core.scaling import get_scaling_factor
@@ -2429,3 +2436,49 @@ def test_initialize_unfixed_parameter():
         match=r"Unexpected degrees of freedom after fixing state variables: 1\.",
     ):
         m.props.initialize()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("eos", [Ideal, ENRTL])
+def test_apparent_activity(eos):
+    config = deepcopy(electrolyte_config)
+    config["phases"]["Liq"]["equation_of_state"] = eos
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**config)
+    m.state = m.params.build_state_block([0], defined_state=True)
+    state = m.state[0]
+    state.temperature.set_value(300)
+    state.pressure.set_value(1e5)
+
+    # 90 mol water, 3 mol NaCl and 2 mol KCl give 100 mol true species.
+    for j, n in {"H2O": 90, "Na+": 3, "K+": 2, "Cl-": 5}.items():
+        state.mole_frac_phase_comp["Liq", j].set_value(n / 100)
+    for j, n in {"H2O": 90, "NaCl": 3, "KCl": 2}.items():
+        state.mole_frac_phase_comp_apparent["Liq", j].set_value(n / 95)
+
+    for fractions, activities, coefficients, logs, equations in (
+        (
+            state.mole_frac_phase_comp_apparent,
+            state.act_phase_comp_apparent,
+            state.act_coeff_phase_comp_apparent,
+            state.log_act_phase_comp_apparent,
+            state.log_act_phase_comp_apparent_eq,
+        ),
+        (
+            state.mole_frac_phase_comp,
+            state.act_phase_comp,
+            state.act_coeff_phase_comp,
+            state.log_act_phase_comp,
+            state.log_act_phase_comp_eq,
+        ),
+    ):
+        for idx, fraction in fractions.items():
+            gamma = value(coefficients[idx])
+            if eos is Ideal:
+                assert gamma == 1
+            else:
+                assert gamma != pytest.approx(1)
+            activity = value(activities[idx])
+            assert activity == pytest.approx(value(fraction) * gamma)
+            logs[idx].set_value(log(activity))
+            assert value(equations[idx].body) == pytest.approx(0, abs=1e-12)

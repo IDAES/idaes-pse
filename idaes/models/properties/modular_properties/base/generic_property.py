@@ -3703,7 +3703,7 @@ class GenericStateBlockData(StateBlockData):
 
             def rule_act_phase_comp_apparent(b, p, j):
                 p_config = b.params.get_phase(p).config
-                return p_config.equation_of_state.act_phase_comp_apparent(b, p, j)
+                return p_config.equation_of_state.act_phase_comp_appr(b, p, j)
 
             self.act_phase_comp_apparent = Expression(
                 self.params.apparent_phase_component_set,
@@ -3751,7 +3751,7 @@ class GenericStateBlockData(StateBlockData):
 
             def rule_act_coeff_phase_comp_apparent(b, p, j):
                 p_config = b.params.get_phase(p).config
-                return p_config.equation_of_state.act_coeff_phase_comp_apparent(b, p, j)
+                return p_config.equation_of_state.act_coeff_phase_comp_appr(b, p, j)
 
             self.act_coeff_phase_comp_apparent = Expression(
                 self.params.apparent_phase_component_set,
@@ -5173,7 +5173,7 @@ class GenericStateBlockData(StateBlockData):
                 p_config = b.params.get_phase(p).config
                 return exp(
                     b.log_act_phase_comp_apparent[p, j]
-                ) == p_config.equation_of_state.act_phase_comp_apparent(b, p, j)
+                ) == p_config.equation_of_state.act_phase_comp_appr(b, p, j)
 
             self.log_act_phase_comp_apparent_eq = Constraint(
                 self.params.apparent_phase_component_set,
