@@ -3133,6 +3133,46 @@ class TestReactions:
         return m
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("dynamic", [True, False], ids=["dynamic", "reacting"])
+    def test_sparse_phase_component_balance(self, dynamic):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=dynamic, time_units=units.s)
+        m.fs.properties = PhysicalParameterTestBlock()
+        m.fs.properties.get_phase_component_set().remove(("p2", "c1"))
+        stream = {"property_package": m.fs.properties}
+        if not dynamic:
+            m.fs.properties._has_inherent_reactions = True
+            m.fs.reactions = ReactionParameterTestBlock(
+                property_package=m.fs.properties
+            )
+            m.fs.heterogeneous = DummyHeterogeneousReactionsParameterBlock()
+            stream.update(
+                reaction_package=m.fs.reactions,
+                has_rate_reactions=True,
+                has_equilibrium_reactions=True,
+            )
+
+        m.fs.unit = MSContactor(
+            number_of_finite_elements=1,
+            streams={"A": stream, "B": {"property_package": m.fs.properties}},
+            heterogeneous_reactions=None if dynamic else m.fs.heterogeneous,
+        )
+        unit = m.fs.unit
+        # With equal inlet and outlet flows, transfer must balance the
+        # accumulation or all four generation terms in the only valid phase.
+        if dynamic:
+            unit.A_material_accumulation[0, 1, "p1", "c1"] = 5
+            unit.material_transfer_term[0, 1, "A", "B", "c1"] = 5
+        else:
+            unit.A_rate_reaction_generation[0, 1, "p1", "c1"] = 1
+            unit.A_equilibrium_reaction_generation[0, 1, "p1", "c1"] = 2
+            unit.A_inherent_reaction_generation[0, 1, "p1", "c1"] = 3
+            unit.A_heterogeneous_reactions_generation[0, 1, "p1", "c1"] = 4
+            unit.material_transfer_term[0, 1, "A", "B", "c1"] = -10
+
+        assert value(unit.A_material_balance[0, 1, "c1"].body) == pytest.approx(0)
+
+    @pytest.mark.unit
     def test_inherent_reactions(self, model):
         # Activate inherent reactions for testing
         model.fs.properties._has_inherent_reactions = True

@@ -1889,6 +1889,7 @@ def _material_balance_rule(blk, t, s, j, stream, mb_units):
                 stream + "_rate_reaction_generation",
             )[t, s, p, j]
             for p in phase_list
+            if (p, j) in pc_set
         )
 
     # Add equilibrium reactions (if required)
@@ -1899,6 +1900,7 @@ def _material_balance_rule(blk, t, s, j, stream, mb_units):
                 stream + "_equilibrium_reaction_generation",
             )[t, s, p, j]
             for p in phase_list
+            if (p, j) in pc_set
         )
 
     # Add inherent reactions (if required)
@@ -1909,6 +1911,7 @@ def _material_balance_rule(blk, t, s, j, stream, mb_units):
                 stream + "_inherent_reaction_generation",
             )[t, s, p, j]
             for p in phase_list
+            if (p, j) in pc_set
         )
 
     # Add heterogeneous reactions (if required)
@@ -1919,13 +1922,14 @@ def _material_balance_rule(blk, t, s, j, stream, mb_units):
                 stream + "_heterogeneous_reactions_generation",
             )[t, s, p, j]
             for p in phase_list
+            if (p, j) in pc_set
         )
 
     if not blk.config.dynamic:
         lhs = 0 * mb_units
     else:
         acc = getattr(blk, stream + "_material_accumulation")
-        lhs = sum(acc[t, s, p, j] for p in phase_list)
+        lhs = sum(acc[t, s, p, j] for p in phase_list if (p, j) in pc_set)
         if mb_units is not None:
             lhs = units.convert(lhs, mb_units)
 
