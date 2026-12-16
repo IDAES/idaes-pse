@@ -1134,10 +1134,10 @@ class CrossFlowHeatExchanger1DData(HeatExchanger1DData):
     def _get_stream_table_contents(self, time_point=0):
         return create_stream_table_dataframe(
             {
-                "Hot Inlet": self.shell_inlet,
-                "Hot Outlet": self.shell_outlet,
-                "Cold Inlet": self.tube_inlet,
-                "Cold Outlet": self.tube_outlet,
+                "Hot Inlet": self.hot_side_inlet,
+                "Hot Outlet": self.hot_side_outlet,
+                "Cold Inlet": self.cold_side_inlet,
+                "Cold Outlet": self.cold_side_outlet,
             },
             time_point=time_point,
         )

@@ -23,6 +23,7 @@ from pyomo.environ import (
     check_optimal_termination,
     ConcreteModel,
     Expression,
+    Set,
     Var,
     value,
 )
@@ -53,6 +54,22 @@ import idaes.core.util.scaling as iscale
 # -----------------------------------------------------------------------------
 # Get default solver for testing
 solver = get_solver()
+
+
+@pytest.mark.unit
+def test_stream_table_integer_time():
+    m = ConcreteModel()
+    # FlowsheetBlock converts time_set entries to floats, so supply the Set directly.
+    m.time = Set(initialize=[0])
+    m.fs = FlowsheetBlock(dynamic=False, time=m.time)
+    m.fs.unit = FixedBedTSA0D(finite_elements=2, collocation_points=2)
+    inlet = m.fs.unit.inlet
+    inlet.temperature[0].set_value(350)
+    inlet.flow_mol_comp[0, "CO2"].set_value(40)
+
+    table = m.fs.unit._get_stream_table_contents()
+    assert table.loc["temperature", "Inlet"] == 350
+    assert table.loc["flow_mol_comp CO2", "Inlet"] == 40
 
 
 class TestTsaZeolite:

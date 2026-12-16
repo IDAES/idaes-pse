@@ -18,7 +18,7 @@ Author: Jaffer Ghouse
 """
 
 import pytest
-from pyomo.environ import check_optimal_termination, ConcreteModel, value
+from pyomo.environ import check_optimal_termination, ConcreteModel, Set, value
 from pyomo.util.check_units import assert_units_consistent
 
 from idaes.core import (
@@ -62,6 +62,23 @@ def test_config():
     assert m.fs.unit.config.energy_balance_type == EnergyBalanceType.useDefault
     assert m.fs.unit.config.momentum_balance_type == MomentumBalanceType.pressureTotal
     assert hasattr(m.fs.unit, "heat_duty")
+
+
+@pytest.mark.unit
+def test_stream_table_integer_time():
+    m = ConcreteModel()
+    # FlowsheetBlock converts time_set entries to floats, so supply the Set directly.
+    m.time = Set(initialize=[0])
+    m.fs = FlowsheetBlock(dynamic=False, time=m.time)
+    m.fs.properties = BTXParameterBlock(valid_phase=("Liq", "Vap"))
+    m.fs.unit = Reboiler(property_package=m.fs.properties)
+    inlet = m.fs.unit.inlet
+    inlet.temperature[0].set_value(350)
+    inlet.mole_frac_comp[0, "benzene"].set_value(0.4)
+
+    table = m.fs.unit._get_stream_table_contents()
+    assert table.loc["temperature", "Inlet"] == 350
+    assert table.loc["mole_frac_comp benzene", "Inlet"] == 0.4
 
 
 class TestBTXIdeal:
