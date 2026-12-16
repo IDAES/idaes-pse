@@ -64,6 +64,7 @@ from idaes.core.scaling.util import (
     unscaled_constraints_generator,
 )
 from idaes.core.solvers.tests.test_petsc import dae_with_non_time_indexed_constraint
+from idaes.core.util.testing import PhysicalParameterTestBlock
 from idaes.core.util.model_statistics import number_activated_objectives
 from idaes.core.util.scaling import get_constraint_transform_applied_scaling_factor
 import idaes.logger as idaeslog
@@ -715,6 +716,13 @@ class TestSuffixToFromDict:
             match="Model does not have a subblock named foo.",
         ):
             _set_block_suffixes_from_dict(m, sdict, verify_names=True)
+
+    @pytest.mark.unit
+    def test_scaling_factors_to_dict_invalid_component(self, scaled_model):
+        with pytest.raises(
+            TypeError, match=re.escape("v is not an instance of a Block or Suffix.")
+        ):
+            scaling_factors_to_dict(scaled_model.v)
 
     @pytest.mark.unit
     def test_scaling_factors_to_dict_suffix(self, scaled_model):
@@ -1487,7 +1495,7 @@ class TestSuffixToFromDict:
         }
 
         with pytest.raises(
-            TypeError, match=re.escape("v is not an instance of a Block of Suffix.")
+            TypeError, match=re.escape("v is not an instance of a Block or Suffix.")
         ):
             scaling_factors_from_dict(
                 scaled_model.v, sdict, overwrite=True, verify_names=True
@@ -2326,6 +2334,43 @@ b[4].e2[4]    None
 """
 
         assert stream.getvalue() == expected
+
+    @pytest.mark.unit
+    def test_report_scaling_factors_block_data(self, model):
+        stream = StringIO()
+        report_scaling_factors(model.b[1], stream=stream)
+
+        assert stream.getvalue() == """Scaling Factors for block b[1]
+
+Variable    Scaling Factor    Value        Scaled Value
+b[1].v2     1.000E+01         4.200E+01    4.200E+02
+
+Constraint    Scaling Factor
+b[1].c2       8.900E+01
+
+Expression    Scaling Hint
+b[1].e2[1]    None
+b[1].e2[2]    5.000E-01
+b[1].e2[3]    None
+b[1].e2[4]    2.500E-01
+"""
+
+    @pytest.mark.unit
+    def test_report_scaling_factors_state_block_data(self):
+        m = ConcreteModel()
+        m.params = PhysicalParameterTestBlock()
+        m.state = m.params.build_state_block([1, 2])
+        set_scaling_factor(m.state[1].flow_vol, 0.5)
+
+        stream = StringIO()
+        report_scaling_factors(m.state[1], stream=stream)
+
+        report = stream.getvalue()
+        assert report.startswith("Scaling Factors for block state[1]\n")
+        assert "state[1].flow_vol 5.000E-01 2.000E+01 1.000E+01" in " ".join(
+            report.split()
+        )
+        assert "state[2]" not in report
 
     @pytest.mark.unit
     def test_report_scaling_factors_not_block(self, model):

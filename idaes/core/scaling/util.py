@@ -220,7 +220,7 @@ def scaling_factors_to_dict(blk_or_suffix, descend_into: bool = True):
     else:
         # Not a block or suffix
         raise TypeError(
-            f"{blk_or_suffix.name} is not an instance of a Block of Suffix."
+            f"{blk_or_suffix.name} is not an instance of a Block or Suffix."
         )
 
     # Attach block name for future verification
@@ -297,7 +297,7 @@ def scaling_factors_from_dict(
     else:
         # Not a block or suffix
         raise TypeError(
-            f"{blk_or_suffix.name} is not an instance of a Block of Suffix."
+            f"{blk_or_suffix.name} is not an instance of a Block or Suffix."
         )
 
 
@@ -341,7 +341,6 @@ def scaling_factors_from_json_file(
         scaling_factors_from_dict(
             blk_or_suffix, json.load(f), overwrite=overwrite, verify_names=verify_names
         )
-    f.close()
 
 
 def _collect_block_suffixes(block_data, descend_into=True):
@@ -600,7 +599,7 @@ def del_scaling_factor(component, delete_empty_suffix: bool = False):
 
 
 def report_scaling_factors(
-    blk: Block, ctype=None, descend_into: bool = False, stream=None
+    blk: Block | BlockData, ctype=None, descend_into: bool = False, stream=None
 ):
     """
     Write the scaling factors for all components in a Block to a stream.
@@ -632,11 +631,13 @@ def report_scaling_factors(
 
     stream.write(f"Scaling Factors for {_filter_unknown(blk)}\n")
 
-    # We will report Vars and Constraint is separate sections for clarity - iterate separately
+    blocks = (blk,) if isinstance(blk, BlockData) else tuple(blk.values())
+
+    # Report each component type in a separate section.
     if ctype == Var or ctype is None:
         # Collect Vars
         vdict = {}
-        for blkdata in blk.values():
+        for blkdata in blocks:
             for vardata in blkdata.component_data_objects(
                 Var, descend_into=descend_into
             ):
@@ -681,7 +682,7 @@ def report_scaling_factors(
     if ctype == Constraint or ctype is None:
         # Collect Constraints
         cdict = {}
-        for blkdata in blk.values():
+        for blkdata in blocks:
             for condata in blkdata.component_data_objects(
                 Constraint, descend_into=descend_into
             ):
@@ -713,7 +714,7 @@ def report_scaling_factors(
     if ctype == Expression or ctype is None:
         # Collect Expressions
         edict = {}
-        for blkdata in blk.values():
+        for blkdata in blocks:
             for exprdata in blkdata.component_data_objects(
                 Expression, descend_into=descend_into
             ):
