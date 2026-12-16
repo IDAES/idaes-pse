@@ -2656,12 +2656,10 @@ class _GenericStateBlock(StateBlock):
                     # We will handle this elsewhere
                     dof = degrees_of_freedom(k)
                     if dof != 0:
-                        raise BurntToast(
-                            "Degrees of freedom were not zero [{}] "
-                            "after trying to fix state variables. "
-                            "Something broke in the generic property "
-                            "package code - please inform the IDAES "
-                            "developers.".format(dof)
+                        raise InitializationError(
+                            f"{k.name} Unexpected degrees of freedom after fixing "
+                            f"state variables: {dof}. Check for unfixed variables "
+                            "or parameters and verify the state variable definitions."
                         )
         else:
             # When state vars are fixed, check that DoF is 0

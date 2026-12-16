@@ -47,7 +47,11 @@ from idaes.core import (
     Solvent,
     PhaseType as PT,
 )
-from idaes.core.util.exceptions import ConfigurationError, PropertyPackageError
+from idaes.core.util.exceptions import (
+    ConfigurationError,
+    InitializationError,
+    PropertyPackageError,
+)
 from idaes.models.properties.modular_properties.phase_equil.henry import HenryType
 from idaes.models.properties.modular_properties.eos.ceos import Cubic, CubicType
 from idaes.models.properties.modular_properties.state_definitions import FTPx
@@ -2411,3 +2415,17 @@ def test_phase_component_flash():
         "PE2": ["toluene", ("Vap", "Liq")],
     }
     assert isinstance(m.fs.flash, Flash)
+
+
+@pytest.mark.unit
+def test_initialize_unfixed_parameter():
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**BTconfig)
+    m.props = m.params.build_state_block([1], defined_state=True)
+    m.params.benzene.pressure_sat_comp_coeff_A.unfix()
+
+    with pytest.raises(
+        InitializationError,
+        match=r"Unexpected degrees of freedom after fixing state variables: 1\.",
+    ):
+        m.props.initialize()
