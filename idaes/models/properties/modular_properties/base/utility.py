@@ -273,11 +273,11 @@ def get_concentration_term(blk, r_idx, log=False):
 
     """
     cfg = blk.params.config
-    if "rate_reactions" in cfg:
-        try:
-            conc_form = cfg.rate_reactions[r_idx].concentration_form
-        except KeyError:
-            conc_form = cfg.equilibrium_reactions[r_idx].concentration_form
+    if "rate_reactions" in cfg and r_idx in cfg.rate_reactions:
+        conc_form = cfg.rate_reactions[r_idx].concentration_form
+        state = blk.state_ref
+    elif "equilibrium_reactions" in cfg and r_idx in cfg.equilibrium_reactions:
+        conc_form = cfg.equilibrium_reactions[r_idx].concentration_form
         state = blk.state_ref
     else:
         conc_form = cfg.inherent_reactions[r_idx].concentration_form
