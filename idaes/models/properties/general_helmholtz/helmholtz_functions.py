@@ -425,8 +425,8 @@ class HelmholtzThermoExpressions(object):
             self.add_funcs(names=["vf_up_func"])
             x = blk.vf_up_func(c, state1, p, _get_data_dir())
         elif sv == StateVars.PS:
-            self.add_funcs(names=["vf_up_func"])
-            x = blk.vf_up_func(c, state1, p, _get_data_dir())
+            self.add_funcs(names=["vf_sp_func"])
+            x = blk.vf_sp_func(c, state1, p, _get_data_dir())
         elif sv == StateVars.TPX:
             if x is None:
                 raise RuntimeError("There is no nice way to calculate x from T and P")
