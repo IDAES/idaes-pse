@@ -868,52 +868,56 @@ def get_jacobian(
     if n_obj == 0:
         dummy_objective_name = unique_component_name(m, "objective")
         setattr(m, dummy_objective_name, Objective(expr=0))
-    # Create NLP and calculate the objective
-    if not AmplInterface.available():
-        raise RuntimeError("Pynumero not available.")
-    nlp = PyomoNLP(m)
-    if equality_constraints_only:
-        jac = nlp.evaluate_jacobian_eq().tocsr()
-    else:
-        jac = nlp.evaluate_jacobian().tocsr()
-    # Get lists of variables and constraints to translate Jacobian indexes
-    # save them on the NLP for later, since generating them seems to take a while
-    if equality_constraints_only:
-        clist = nlp.clist = nlp.get_pyomo_equality_constraints()
-    else:
-        clist = nlp.clist = nlp.get_pyomo_constraints()
+    try:
+        # Create NLP and calculate the objective
+        if not AmplInterface.available():
+            raise RuntimeError("Pynumero not available.")
+        nlp = PyomoNLP(m)
+        if equality_constraints_only:
+            jac = nlp.evaluate_jacobian_eq().tocsr()
+        else:
+            jac = nlp.evaluate_jacobian().tocsr()
+        # Get lists of variables and constraints to translate Jacobian indexes
+        # save them on the NLP for later, since generating them seems to take a while
+        if equality_constraints_only:
+            clist = nlp.clist = nlp.get_pyomo_equality_constraints()
+        else:
+            clist = nlp.clist = nlp.get_pyomo_constraints()
 
-    vlist = nlp.vlist = nlp.get_pyomo_variables()
+        vlist = nlp.vlist = nlp.get_pyomo_variables()
 
-    if include_scaling_factors:
-        # Preallocating arrays with NaNs to make it apparent if
-        # some element doesn't get set for some reason
-        var_scaling_factors = np.nan * np.ones(len(vlist))
-        for i, var in enumerate(vlist):
-            var_scaling_factors[i] = get_scaling_factor(var, default=1, warning=False)
+        if include_scaling_factors:
+            # Preallocating arrays with NaNs to make it apparent if
+            # some element doesn't get set for some reason
+            var_scaling_factors = np.nan * np.ones(len(vlist))
+            for i, var in enumerate(vlist):
+                var_scaling_factors[i] = get_scaling_factor(
+                    var, default=1, warning=False
+                )
 
-        con_scaling_factors = np.nan * np.ones(len(clist))
-        for i, con in enumerate(clist):
-            con_scaling_factors[i] = get_scaling_factor(con, default=1, warning=False)
+            con_scaling_factors = np.nan * np.ones(len(clist))
+            for i, con in enumerate(clist):
+                con_scaling_factors[i] = get_scaling_factor(
+                    con, default=1, warning=False
+                )
 
-        # Scale the jacobian by multiplying each row/constraint by its scaling factor
-        # and dividing each column/variable by its scaling factor.
-        # Perform sparse matrix multiplication to take advantage of vectorized
-        # operations implemented in C++.
-        jac = diags(con_scaling_factors) @ (jac @ diags(1 / var_scaling_factors))
+            # Scale the jacobian by multiplying each row/constraint by its scaling factor
+            # and dividing each column/variable by its scaling factor.
+            # Perform sparse matrix multiplication to take advantage of vectorized
+            # operations implemented in C++.
+            jac = diags(con_scaling_factors) @ (jac @ diags(1 / var_scaling_factors))
 
-    if include_ipopt_autoscaling:
-        row_norms = spnorm(jac, ord=np.inf, axis=1)
-        grad_scaling_factors = np.ones(len(clist))
-        for i, _ in enumerate(clist):
-            if row_norms[i] > max_grad:
-                grad_scaling_factors[i] = max(min_scale, max_grad / row_norms[i])
+        if include_ipopt_autoscaling:
+            row_norms = spnorm(jac, ord=np.inf, axis=1)
+            grad_scaling_factors = np.ones(len(clist))
+            for i, _ in enumerate(clist):
+                if row_norms[i] > max_grad:
+                    grad_scaling_factors[i] = max(min_scale, max_grad / row_norms[i])
 
-        jac = diags(grad_scaling_factors) @ jac
-
-    # delete dummy objective
-    if n_obj == 0:
-        delattr(m, dummy_objective_name)
+            jac = diags(grad_scaling_factors) @ jac
+    finally:
+        if n_obj == 0:
+            delattr(m, dummy_objective_name)
     return jac, nlp
 
 

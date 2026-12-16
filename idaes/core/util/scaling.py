@@ -693,51 +693,52 @@ def constraint_autoscale_large_jac(
     if n_obj == 0:
         dummy_objective_name = unique_component_name(m, "objective")
         setattr(m, dummy_objective_name, pyo.Objective(expr=0))
-    # Create NLP and calculate the objective
-    if not AmplInterface.available():
-        raise RuntimeError("Pynumero not available.")
-    nlp = PyomoNLP(m)
-    if equality_constraints_only:
-        jac = nlp.evaluate_jacobian_eq().tocsr()
-    else:
-        jac = nlp.evaluate_jacobian().tocsr()
-    # Get lists of variables and constraints to translate Jacobian indexes
-    # save them on the NLP for later, since generating them seems to take a while
-    if equality_constraints_only:
-        nlp.clist = clist = nlp.get_pyomo_equality_constraints()
-    else:
-        nlp.clist = clist = nlp.get_pyomo_constraints()
-    nlp.vlist = vlist = nlp.get_pyomo_variables()
-    # Create a scaled Jacobian to account for variable scaling, for now ignore
-    # constraint scaling
-    jac_scaled = jac.copy()
-    for i, c in enumerate(clist):
-        for j in jac_scaled[i].indices:
-            v = vlist[j]
-            if ignore_variable_scaling:
-                sv = 1
-            else:
-                sv = get_scaling_factor(v, default=1)
-            jac_scaled[i, j] = jac_scaled[i, j] / sv
-    # calculate constraint scale factors
-    for i, c in enumerate(clist):
-        sc = get_scaling_factor(c, default=1)
-        if not no_scale:
-            if ignore_constraint_scaling or get_scaling_factor(c) is None:
-                sc = 1
-                row = jac_scaled[i]
-                for d in row.indices:
-                    row[0, d] = abs(row[0, d])
-                mg = row.max()
-                if mg > max_grad:
-                    sc = max(min_scale, max_grad / mg)
-                set_scaling_factor(c, sc)
-        for j in jac_scaled[i].indices:
-            # update the scaled jacobian
-            jac_scaled[i, j] = jac_scaled[i, j] * sc
-    # delete dummy objective
-    if n_obj == 0:
-        delattr(m, dummy_objective_name)
+    try:
+        # Create NLP and calculate the objective
+        if not AmplInterface.available():
+            raise RuntimeError("Pynumero not available.")
+        nlp = PyomoNLP(m)
+        if equality_constraints_only:
+            jac = nlp.evaluate_jacobian_eq().tocsr()
+        else:
+            jac = nlp.evaluate_jacobian().tocsr()
+        # Get lists of variables and constraints to translate Jacobian indexes
+        # save them on the NLP for later, since generating them seems to take a while
+        if equality_constraints_only:
+            nlp.clist = clist = nlp.get_pyomo_equality_constraints()
+        else:
+            nlp.clist = clist = nlp.get_pyomo_constraints()
+        nlp.vlist = vlist = nlp.get_pyomo_variables()
+        # Create a scaled Jacobian to account for variable scaling, for now ignore
+        # constraint scaling
+        jac_scaled = jac.copy()
+        for i, c in enumerate(clist):
+            for j in jac_scaled[i].indices:
+                v = vlist[j]
+                if ignore_variable_scaling:
+                    sv = 1
+                else:
+                    sv = get_scaling_factor(v, default=1)
+                jac_scaled[i, j] = jac_scaled[i, j] / sv
+        # calculate constraint scale factors
+        for i, c in enumerate(clist):
+            sc = get_scaling_factor(c, default=1)
+            if not no_scale:
+                if ignore_constraint_scaling or get_scaling_factor(c) is None:
+                    sc = 1
+                    row = jac_scaled[i]
+                    for d in row.indices:
+                        row[0, d] = abs(row[0, d])
+                    mg = row.max()
+                    if mg > max_grad:
+                        sc = max(min_scale, max_grad / mg)
+                    set_scaling_factor(c, sc)
+            for j in jac_scaled[i].indices:
+                # update the scaled jacobian
+                jac_scaled[i, j] = jac_scaled[i, j] * sc
+    finally:
+        if n_obj == 0:
+            delattr(m, dummy_objective_name)
     return jac, jac_scaled, nlp
 
 

@@ -17,6 +17,7 @@ Author: Andrew Lee, Douglas Allan
 """
 
 from io import StringIO
+from unittest.mock import patch
 import os
 import pytest
 import re
@@ -27,6 +28,7 @@ from pyomo.environ import (
     ConcreteModel,
     Constraint,
     Expression,
+    Objective,
     Reference,
     Set,
     Suffix,
@@ -66,7 +68,12 @@ from idaes.core.scaling.util import (
 )
 from idaes.core.solvers.tests.test_petsc import dae_with_non_time_indexed_constraint
 from idaes.core.util.misc import add_object_reference
-from idaes.core.util.model_statistics import number_activated_objectives
+from idaes.core.util.model_statistics import (
+    number_activated_objectives,
+    number_total_objectives,
+)
+import idaes.core.scaling.util as scaling_util
+import idaes.core.util.scaling as legacy_scaling
 from idaes.core.util.scaling import get_constraint_transform_applied_scaling_factor
 from idaes.core.util.testing import PhysicalParameterTestBlock
 import idaes.logger as idaeslog
@@ -2509,6 +2516,26 @@ def test_find_unscaled_vars_and_constraints():
         assert foo == bar
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("module", [scaling_util, legacy_scaling])
+@pytest.mark.parametrize("failure", ["unavailable", "construction", "evaluation"])
+def test_jacobian_failure_removes_dummy_objective(module, failure):
+    m = ConcreteModel()
+    with patch.object(
+        AmplInterface, "available", return_value=failure != "unavailable"
+    ), patch.object(module, "PyomoNLP") as nlp:
+        if failure == "construction":
+            nlp.side_effect = RuntimeError("construction")
+        elif failure == "evaluation":
+            nlp.return_value.evaluate_jacobian.side_effect = RuntimeError("evaluation")
+
+        message = "Pynumero not available" if failure == "unavailable" else failure
+        with pytest.raises(RuntimeError, match=message):
+            module.get_jacobian(m)
+
+    assert number_total_objectives(m) == 0
+
+
 # Tests based on John Eslick's originals for the old scaling tools
 @pytest.mark.skipif(
     not AmplInterface.available(), reason="pynumero_ASL is not available"
@@ -2524,6 +2551,19 @@ class TestJacobianMethods:
         m.c2 = Constraint(expr=0 == 3 * x + 4 * y + 2 * z)
         m.c3 = Constraint(expr=0 <= z**3)
         return m
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("module", [scaling_util, legacy_scaling])
+    def test_equality_jacobian_preserves_objective(self, model, module):
+        model.obj = Objective(expr=model.x)
+        obj = model.obj
+
+        jac, nlp = module.get_jacobian(model, equality_constraints_only=True)
+
+        assert jac.shape == (2, 3)
+        assert nlp.clist == [model.c1, model.c2]
+        assert model.obj is obj
+        assert number_total_objectives(model) == 1
 
     @pytest.mark.unit
     def test_jacobian(self, model):
