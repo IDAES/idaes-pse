@@ -1007,7 +1007,7 @@ class DiagnosticsToolbox:
         constant = []
 
         for c in self._model.component_data_objects(
-            Constraint, descend_into=descend_into
+            Constraint, descend_into=descend_into, active=True
         ):
             _, expr_mismatch, expr_cancellation, expr_constant, _ = (
                 walker.walk_expression(c.expr)

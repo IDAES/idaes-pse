@@ -879,6 +879,19 @@ The following terms in c2 are potentially problematic:
 
         assert stream.getvalue() == expected
 
+    @pytest.mark.unit
+    def test_mismatched_terms_inactive_constraint(self):
+        m = ConcreteModel()
+        m.x = Var(initialize=1)
+        m.y = Var()
+        m.active_eq = Constraint(expr=m.x + 1e-8 == 1)
+        m.inactive_eq = Constraint(expr=m.x + m.y == 1)
+        m.inactive_eq.deactivate()
+        stream = StringIO()
+        DiagnosticsToolbox(m).display_constraints_with_mismatched_terms(stream=stream)
+        assert "active_eq: 1 mismatched term(s)" in stream.getvalue()
+        assert "inactive_eq" not in stream.getvalue()
+
     @pytest.mark.component
     def test_display_constraints_with_mismatched_terms(self):
         m = ConcreteModel()

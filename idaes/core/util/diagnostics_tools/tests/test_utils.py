@@ -14,8 +14,10 @@
 This module contains test for the diagnostics utility functions.
 """
 
+from types import SimpleNamespace
 import re
 
+from scipy.sparse import coo_matrix
 import pytest
 
 from pyomo.environ import (
@@ -403,6 +405,18 @@ class TestExtremeJacobianMethods:
         assert len(out) == 0
 
     @pytest.mark.unit
+    def test_extreme_jacobian_entries_sparse(self):
+        jac = coo_matrix(
+            ([-1e-4, 0, 1e-10, 1, -1e4], ([0, 0, 0, 1, 1], [0, 1, 2, 0, 2])),
+            shape=(2, 3),
+        )
+        nlp = SimpleNamespace(clist=["a", "b"], vlist=["x", "y", "z"])
+        assert extreme_jacobian_entries(jac, nlp) == [
+            (1e-4, "a", "x"),
+            (1e4, "b", "z"),
+        ]
+
+    @pytest.mark.unit
     def test_extreme_jacobian_entries(self, model):
         m = model
 
@@ -494,6 +508,18 @@ class TestExtremeJacobianMethods:
 
 
 class TestCheckParallelJacobian:
+    @pytest.mark.unit
+    @pytest.mark.parametrize("direction", ["row", "column"])
+    def test_explicit_zero_derivatives(self, direction):
+        m = ConcreteModel()
+        m.x = Var(range(4), initialize=0)
+        m.c1 = Constraint(expr=m.x[0] * m.x[1] == 0)
+        m.c2 = Constraint(expr=m.x[2] * m.x[3] == 0)
+        # Scaling can drop explicit zeros, so use the raw PyNumero Jacobian.
+        _, nlp = get_jacobian(m)
+        jac = nlp.evaluate_jacobian()
+        assert check_parallel_jacobian(m, direction=direction, jac=jac, nlp=nlp) == []
+
     @pytest.mark.unit
     def test_invalid_direction(self):
         m = ConcreteModel()
