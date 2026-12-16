@@ -18,7 +18,7 @@ This module contains an expression walker which looks for potential numerical ev
 __author__ = "Alexander Dowling, Douglas Allan, Andrew Lee, Robby Parker, Ben Knueven"
 
 from math import inf, isfinite
-from typing import List
+from typing import List, Optional
 
 from pyomo.environ import (
     Binary,
@@ -33,6 +33,7 @@ from pyomo.core.expr.numeric_expr import (
     NPV_UnaryFunctionExpression,
     NumericExpression,
 )
+from pyomo.core.expr.numvalue import nonpyomo_leaf_types
 from pyomo.core.base.var import VarData
 from pyomo.repn.standard_repn import (  # pylint: disable=no-name-in-module
     generate_standard_repn,
@@ -42,11 +43,22 @@ from pyomo.common.config import (
     ConfigDict,
 )
 from pyomo.core.expr.visitor import StreamBasedExpressionVisitor
-from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
+from pyomo.contrib.fbbt.fbbt import (
+    ExpressionBoundsVisitor,
+    compute_bounds_on_expr,
+)
+
+from idaes.core.util.misc import compact_expression_to_string
 
 
-def _get_bounds_with_inf(node: NumericExpression):
-    lb, ub = compute_bounds_on_expr(node)
+def _get_bounds_with_inf(
+    node: NumericExpression,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
+):
+    if bounds_visitor is None:
+        lb, ub = compute_bounds_on_expr(node)
+    else:
+        lb, ub = bounds_visitor.walk_expression(node)
     if lb is None:
         lb = -inf
     if ub is None:
@@ -55,22 +67,31 @@ def _get_bounds_with_inf(node: NumericExpression):
 
 
 def _check_eval_error_division(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
-    lb, ub = _get_bounds_with_inf(node.args[1])
+    lb, ub = _get_bounds_with_inf(node.args[1], bounds_visitor=bounds_visitor)
     if (config.warn_for_evaluation_error_at_bounds and (lb <= 0 <= ub)) or (
         lb < 0 < ub
     ):
-        msg = f"Potential division by 0 in {node}; Denominator bounds are ({lb}, {ub})"
+        msg = (
+            f"Potential division by 0 in {compact_expression_to_string(node)}; "
+            f"Denominator bounds are ({lb}, {ub})"
+        )
         warn_list.append(msg)
 
 
 def _check_eval_error_pow(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
     arg1, arg2 = node.args
-    lb1, ub1 = _get_bounds_with_inf(arg1)
-    lb2, ub2 = _get_bounds_with_inf(arg2)
+    lb1, ub1 = _get_bounds_with_inf(arg1, bounds_visitor=bounds_visitor)
+    lb2, ub2 = _get_bounds_with_inf(arg2, bounds_visitor=bounds_visitor)
 
     integer_domains = ComponentSet([Binary, Integers])
 
@@ -113,54 +134,85 @@ def _check_eval_error_pow(
     if lb1 >= 0 and lb2 >= 0:
         return None
 
-    msg = f"Potential evaluation error in {node}; "
+    msg = f"Potential evaluation error in {compact_expression_to_string(node)}; "
     msg += f"base bounds are ({lb1}, {ub1}); "
     msg += f"exponent bounds are ({lb2}, {ub2})"
     warn_list.append(msg)
 
 
 def _check_eval_error_log(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
-    lb, ub = _get_bounds_with_inf(node.args[0])
+    lb, ub = _get_bounds_with_inf(node.args[0], bounds_visitor=bounds_visitor)
     if (config.warn_for_evaluation_error_at_bounds and lb <= 0) or lb < 0:
-        msg = f"Potential log of a non-positive number in {node}; Argument bounds are ({lb}, {ub})"
+        msg = (
+            f"Potential log of a non-positive number in "
+            f"{compact_expression_to_string(node)}; Argument bounds are ({lb}, {ub})"
+        )
         warn_list.append(msg)
 
 
 def _check_eval_error_tan(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
-    lb, ub = _get_bounds_with_inf(node)
+    lb, ub = _get_bounds_with_inf(node, bounds_visitor=bounds_visitor)
     if not (isfinite(lb) and isfinite(ub)):
-        msg = f"{node} may evaluate to -inf or inf; Argument bounds are {_get_bounds_with_inf(node.args[0])}"
+        arg_bounds = _get_bounds_with_inf(node.args[0], bounds_visitor=bounds_visitor)
+        msg = (
+            f"{compact_expression_to_string(node)} may evaluate to -inf or inf; "
+            f"Argument bounds are {arg_bounds}"
+        )
         warn_list.append(msg)
 
 
 def _check_eval_error_asin(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
-    lb, ub = _get_bounds_with_inf(node.args[0])
+    lb, ub = _get_bounds_with_inf(node.args[0], bounds_visitor=bounds_visitor)
     if lb < -1 or ub > 1:
-        msg = f"Potential evaluation of asin outside [-1, 1] in {node}; Argument bounds are ({lb}, {ub})"
+        msg = (
+            f"Potential evaluation of asin outside [-1, 1] in "
+            f"{compact_expression_to_string(node)}; Argument bounds are ({lb}, {ub})"
+        )
         warn_list.append(msg)
 
 
 def _check_eval_error_acos(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
-    lb, ub = _get_bounds_with_inf(node.args[0])
+    lb, ub = _get_bounds_with_inf(node.args[0], bounds_visitor=bounds_visitor)
     if lb < -1 or ub > 1:
-        msg = f"Potential evaluation of acos outside [-1, 1] in {node}; Argument bounds are ({lb}, {ub})"
+        msg = (
+            f"Potential evaluation of acos outside [-1, 1] in "
+            f"{compact_expression_to_string(node)}; Argument bounds are ({lb}, {ub})"
+        )
         warn_list.append(msg)
 
 
 def _check_eval_error_sqrt(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
-    lb, ub = _get_bounds_with_inf(node.args[0])
+    lb, ub = _get_bounds_with_inf(node.args[0], bounds_visitor=bounds_visitor)
     if lb < 0:
-        msg = f"Potential square root of a negative number in {node}; Argument bounds are ({lb}, {ub})"
+        msg = (
+            f"Potential square root of a negative number in "
+            f"{compact_expression_to_string(node)}; Argument bounds are ({lb}, {ub})"
+        )
         warn_list.append(msg)
 
 
@@ -174,10 +226,15 @@ _unary_eval_err_handler["sqrt"] = _check_eval_error_sqrt
 
 
 def _check_eval_error_unary(
-    node: NumericExpression, warn_list: List[str], config: ConfigDict
+    node: NumericExpression,
+    warn_list: List[str],
+    config: ConfigDict,
+    bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
 ):
     if node.getname() in _unary_eval_err_handler:
-        _unary_eval_err_handler[node.getname()](node, warn_list, config)
+        _unary_eval_err_handler[node.getname()](
+            node, warn_list, config, bounds_visitor=bounds_visitor
+        )
 
 
 _eval_err_handler = dict()
@@ -194,10 +251,47 @@ class EvalErrorWalker(StreamBasedExpressionVisitor):
     Expression walker that looks for potential numerical evaluation errors.
     """
 
-    def __init__(self, config: ConfigDict):
+    def __init__(
+        self,
+        config: ConfigDict,
+        bounds_visitor: Optional[ExpressionBoundsVisitor] = None,
+        visited_named_expressions: Optional[ComponentSet] = None,
+    ):
         super().__init__()
         self._warn_list = list()
         self._config = config
+        self._bounds_visitor = (
+            bounds_visitor
+            if bounds_visitor is not None
+            else ExpressionBoundsVisitor(use_fixed_var_values_as_bounds=True)
+        )
+        self._visited_named_expressions = (
+            visited_named_expressions
+            if visited_named_expressions is not None
+            else ComponentSet()
+        )
+
+    def initializeWalker(self, expr):
+        """
+        Reset per-expression warnings and check whether the root node should be walked.
+        """
+        self._warn_list = []
+        walk, _ = self.beforeChild(None, expr, 0)
+        if not walk:
+            return False, self._warn_list
+        return True, expr
+
+    def beforeChild(self, node, child, child_idx):
+        """
+        Skip non-expression leaves and already-visited named Expressions.
+        """
+        if type(child) in nonpyomo_leaf_types or not child.is_expression_type():
+            return False, None
+        if child.is_named_expression_type():
+            if child in self._visited_named_expressions:
+                return False, None
+            self._visited_named_expressions.add(child)
+        return True, None
 
     def exitNode(self, node, data):
         """
@@ -209,5 +303,10 @@ class EvalErrorWalker(StreamBasedExpressionVisitor):
             data: not used in this walker
         """
         if type(node) in _eval_err_handler:
-            _eval_err_handler[type(node)](node, self._warn_list, self._config)
+            _eval_err_handler[type(node)](
+                node,
+                self._warn_list,
+                self._config,
+                bounds_visitor=self._bounds_visitor,
+            )
         return self._warn_list

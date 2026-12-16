@@ -24,7 +24,9 @@ import pytest
 from pyomo.environ import (
     ConcreteModel,
     Constraint,
+    Expression,
     Objective,
+    RangeSet,
     Var,
     Param,
     Integers,
@@ -331,3 +333,58 @@ class TestEvalErrorDetection(TestCase):
         self.assertEqual(len(exp_list), len(got_list))
         for _exp, _got in zip(exp_list, got_list):
             self.assertEqual(_exp, _got)
+
+    @pytest.mark.unit
+    def test_shared_named_expressions_no_exponential_duplicates(self):
+        m = ConcreteModel()
+        n_blocks = 5
+        depth = 12
+        m.I = RangeSet(n_blocks)
+        m.K = RangeSet(0, depth - 1)
+        m.x = Var(m.I, m.K, bounds=(0, None), initialize=1.0)
+        m.y = Var(m.I, initialize=1.0)
+        m.e = Expression(m.I, m.K)
+        for i in m.I:
+            m.e[i, 0] = m.x[i, 0] + 1
+            for k in range(1, depth):
+                prev = m.e[i, k - 1]
+                m.e[i, k] = prev / (m.x[i, k] + 1e-12) + sqrt(prev)
+        m.c = Constraint(m.I, rule=lambda b, i: m.y[i] == log(m.e[i, depth - 1]))
+
+        dtb = DiagnosticsToolbox(m)
+        warnings = dtb._collect_potential_eval_errors()
+        # Each block has (depth - 2) sqrt warnings and 1 log warning, not 2^(depth - 2)
+        self.assertEqual(len(warnings), n_blocks * (depth - 1))
+        self.assertIn(
+            "c[1]: Potential log of a non-positive number in log(e[1,11]); Argument bounds are (-inf, inf)",
+            warnings,
+        )
+
+    @pytest.mark.unit
+    def test_shared_named_expression_across_constraints_and_recheck(self):
+        m = ConcreteModel()
+        m.x = Var(bounds=(-1, 1))
+        m.y1 = Var()
+        m.y2 = Var()
+        m.e = Expression(expr=1 / m.x)
+        m.c1 = Constraint(expr=m.y1 == m.e)
+        m.c2 = Constraint(expr=m.y2 == log(m.e))
+
+        dtb = DiagnosticsToolbox(m)
+        warnings = dtb._collect_potential_eval_errors()
+        # 1/x inside m.e reported once (via c1), log(e) reported on c2
+        self.assertEqual(len(warnings), 2)
+        self.assertEqual(
+            warnings[0],
+            "c1: Potential division by 0 in 1/x; Denominator bounds are (-1, 1)",
+        )
+        self.assertEqual(
+            warnings[1],
+            "c2: Potential log of a non-positive number in log(e); Argument bounds are (-inf, inf)",
+        )
+
+        # Updating variable bounds and re-running must not reuse stale cached bounds
+        m.x.setlb(1)
+        m.x.setub(2)
+        warnings_after = dtb._collect_potential_eval_errors()
+        self.assertEqual(warnings_after, [])
