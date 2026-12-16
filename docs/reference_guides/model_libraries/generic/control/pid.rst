@@ -386,6 +386,11 @@ The logistic bounding function is more smooth and possibly more tractable, but i
 less faithful to the unbound manipulated variable values and slower to arrive
 at the bounds for reasonable values of :math:`k_\text{log}`.
 
+For PI and PID controllers with ``calculate_initial_integral=True``, the
+inverse logistic relation determines the initial integral contribution. Specify
+an initial manipulated variable strictly between the bounds. Neither bound
+can be reached exactly with a finite unbounded signal.
+
 .. math::
 
   u_{bound}(t) = u_{lb} + \frac{(u_{ub} - u_{lb})}{1 + \exp \left( -k_\text{log}\frac{u_{unbound}(t) - (u_{ub} + u_{lb})/2}{(u_{ub} - u_{lb})}\right)}
