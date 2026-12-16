@@ -22,6 +22,9 @@ from enum import Enum
 import json
 import os.path
 
+import numpy as np
+import pandas as pd
+
 from pyomo.common.dependencies import attempt_import
 
 from idaes.core.surrogate.sampling.scaling import OffsetScaler
@@ -30,6 +33,7 @@ from idaes.core.surrogate.omlt_base_surrogate_class import OMLTSurrogate
 
 # pylint: disable=possibly-used-before-assignment
 onnx, onnx_available = attempt_import("onnx")
+onnxruntime, onnxruntime_available = attempt_import("onnxruntime")
 omlt, omlt_available = attempt_import("omlt")
 
 if omlt_available:
@@ -107,17 +111,14 @@ class ONNXSurrogate(OMLTSurrogate):
               If not None, then should be a dict with the following keys;
               'formulation': ONNXSurrogate.Formulation
               The formulation to use with OMLT. Possible values are FULL_SPACE,
-              REDUCED_SPACE, RELU_BIGM, or RELU_COMPLEMENTARITY (default is FULL_SPACE)
+              REDUCED_SPACE, RELU_BIGM, or RELU_COMPLEMENTARITY (default is REDUCED_SPACE)
         """
+        if additional_options is None:
+            additional_options = {}
         formulation = additional_options.pop(
             "formulation", ONNXSurrogate.Formulation.REDUCED_SPACE
         )
         omlt_scaling, scaled_input_bounds = self.generate_omlt_scaling_objecets()
-
-        # omlt takes *scaled* input bounds as a dictionary with int keys
-        input_bounds = dict(enumerate(self.input_bounds().values()))
-        scaled_input_bounds = omlt_scaling.get_scaled_input_expressions(input_bounds)
-        scaled_input_bounds = {i: tuple(bnd) for i, bnd in scaled_input_bounds.items()}
 
         # pylint: disable-next=used-before-assignment
         net = load_onnx_neural_network(
@@ -143,18 +144,23 @@ class ONNXSurrogate(OMLTSurrogate):
         self.populate_block_with_net(block, formulation_object)
 
     def evaluate_surrogate(self, inputs):
-        """
-        Method to evaluate ONNX model at a set of input values.
+        """Evaluate a DataFrame of inputs using ONNX Runtime and return a DataFrame."""
+        if not onnxruntime_available:
+            raise ImportError("onnxruntime is required to evaluate an ONNX surrogate.")
 
-        Args:
-            inputs: numpy array of input values. First dimension of array
-                must match the number of input variables.
+        x = inputs[self.input_labels()]
+        if self._input_scaler is not None:
+            x = self._input_scaler.scale(x)
 
-        Returns:
-            outputs: numpy array of values for all outputs evaluated at input
-                points.
-        """
-        raise NotImplementedError
+        session = onnxruntime.InferenceSession(self._onnx_model.SerializeToString())
+        input_name = session.get_inputs()[0].name
+        y = session.run(None, {input_name: x.to_numpy(dtype=np.float32)})[0]
+        outputs = pd.DataFrame(
+            y, columns=self.output_labels(), index=inputs.index, dtype="float64"
+        )
+        if self._output_scaler is not None:
+            outputs = self._output_scaler.unscale(outputs)
+        return outputs
 
     def save_to_folder(self, save_location, save_name):
         """
