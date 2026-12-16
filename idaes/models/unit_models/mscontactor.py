@@ -1331,7 +1331,11 @@ class MSContactorData(UnitModelBlockData):
                     material_holdup,
                     wrt=self.flowsheet().time,
                     doc="Material accumulation for in element",
-                    units=mb_units,
+                    units=(
+                        hu_units / self.flowsheet().time_units
+                        if hu_units is not None
+                        else None
+                    ),
                 )
                 self.add_component(
                     stream + "_material_accumulation",
@@ -1586,7 +1590,7 @@ class MSContactorData(UnitModelBlockData):
                         energy_holdup,
                         wrt=self.flowsheet().time,
                         doc="Energy accumulation for in element",
-                        units=self.uom.POWER,
+                        units=self.uom.ENERGY / self.flowsheet().time_units,
                     )
                     self.add_component(
                         stream + "_energy_accumulation",
