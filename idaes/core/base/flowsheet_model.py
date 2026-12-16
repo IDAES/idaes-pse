@@ -283,7 +283,7 @@ within this flowsheet if not otherwise specified,
         """
         Calls stream_table method and returns result
         """
-        return self.stream_table(time_point)
+        return self.stream_table(time_point=time_point)
 
     def _setup_dynamics(self):
         # Look for parent flowsheet

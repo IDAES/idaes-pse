@@ -16,6 +16,7 @@ Tests for flowsheet_model.
 Author: Andrew Lee
 """
 
+from unittest.mock import patch
 import pytest
 import re
 
@@ -474,3 +475,14 @@ def test_ui_warnings():
         assert False  # should not get here
     except RuntimeWarning:
         pass  # cool
+
+
+@pytest.mark.unit
+def test_stream_table_contents_time_point():
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=True, time_set=[0, 1], time_units=units.s)
+    with patch.object(m.fs, "stream_table") as stream_table:
+        assert (
+            m.fs._get_stream_table_contents(time_point=1) is stream_table.return_value
+        )
+        stream_table.assert_called_once_with(time_point=1)
