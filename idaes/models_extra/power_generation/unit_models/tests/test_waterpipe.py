@@ -22,7 +22,7 @@ import pytest
 import pyomo.environ as pyo
 
 # Import IDAES core
-from idaes.core import FlowsheetBlock
+from idaes.core import FlowsheetBlock, MomentumBalanceType
 from idaes.core.util.model_statistics import degrees_of_freedom
 from idaes.models_extra.power_generation.unit_models.waterpipe import WaterPipe
 
@@ -313,3 +313,18 @@ def test_pipe_vaporphase():
         )
         == 0
     )
+
+
+@pytest.mark.skipif(not iapws95.iapws95_available(), reason="IAPWS not available")
+@pytest.mark.unit
+def test_no_momentum_balance():
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.properties = iapws95.Iapws95ParameterBlock()
+    m.fs.unit = WaterPipe(
+        property_package=m.fs.properties,
+        momentum_balance_type=MomentumBalanceType.none,
+        has_pressure_change=True,
+    )
+    assert not hasattr(m.fs.unit, "deltaP")
+    assert len(m.fs.unit.pressure_change_total_eqn) == 0

@@ -373,7 +373,7 @@ discretizing length domain (default=3)""",
 
         if (
             self.config.has_pressure_change is True
-            and self.config.momentum_balance_type != "none"
+            and self.config.momentum_balance_type != MomentumBalanceType.none
         ):
             self.deltaP = Reference(self.control_volume.deltaP)
 
@@ -689,6 +689,8 @@ discretizing length domain (default=3)""",
         # Total pressure change equation
         @self.Constraint(self.flowsheet().time, doc="Pressure Drop")
         def pressure_change_total_eqn(b, t):
+            if not hasattr(b, "deltaP"):
+                return Constraint.Skip
             return b.deltaP[t] == b.deltaP_contraction[t] + b.deltaP_gravity[t]
 
         # Constraint for heat conduction equation

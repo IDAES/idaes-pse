@@ -28,18 +28,23 @@ main assumptions:
 Created on Nov 04 2020 by J. Ma, M. Zamarripa, D. Caballero
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 # Import Pyomo libraries
 import pyomo.environ as pyo
 
 # Import IDAES core
-from idaes.core import FlowsheetBlock
+from idaes.core import FlowsheetBlock, MomentumBalanceType
 from idaes.core.util.model_statistics import degrees_of_freedom
 
 # Import Unit Model Modules
 from idaes.models.properties import iapws95
-from idaes.models_extra.power_generation.unit_models.watertank import WaterTank
+from idaes.models_extra.power_generation.unit_models.watertank import (
+    WaterTank,
+    WaterTankData,
+)
 
 from idaes.core.util.testing import initialization_tester
 from idaes.core.solvers import get_solver
@@ -229,3 +234,38 @@ def test_run_watertank(tank_models):
         assert pytest.approx(
             volume_values[tank_models.index(i)], abs=1e-3
         ) == pyo.value(m.fs.unit.volume[0])
+
+
+@pytest.mark.skipif(not iapws95.iapws95_available(), reason="IAPWS not available")
+@pytest.mark.unit
+def test_no_momentum_balance():
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.properties = iapws95.Iapws95ParameterBlock()
+    m.fs.unit = WaterTank(
+        property_package=m.fs.properties,
+        has_holdup=False,
+        momentum_balance_type=MomentumBalanceType.none,
+        has_pressure_change=True,
+    )
+    assert not hasattr(m.fs.unit, "deltaP")
+    assert len(m.fs.unit.pressure_change_eqn) == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "tank_type, dimensions",
+    [
+        ("simple_tank", {"tank_cross_sect_area"}),
+        ("rectangular_tank", {"tank_width", "tank_length"}),
+        ("horizontal_cylindrical_tank", {"tank_diameter", "tank_length"}),
+        ("vertical_cylindrical_tank", {"tank_diameter"}),
+        ("unknown", set()),
+    ],
+)
+def test_tank_geometry(tank_type, dimensions):
+    # Exercise the geometry selection independently of config domain validation.
+    tank = pyo.ConcreteModel()
+    tank.config = SimpleNamespace(tank_type=tank_type)
+    WaterTankData._set_geometry(tank)
+    assert set(tank.component_map(pyo.Var)) == dimensions

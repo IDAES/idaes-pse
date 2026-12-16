@@ -22,6 +22,9 @@ and roof superheater, model main equations:
 Created on Aug 27, 2020 by Boiler Team (J. Ma, M. Zamarripa)
 """
 
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import pytest
 
 # Import Pyomo libraries
@@ -39,6 +42,7 @@ from idaes.core.solvers import get_solver
 from idaes.models_extra.power_generation.properties import FlueGasParameterBlock
 from idaes.models_extra.power_generation.unit_models.boiler_fireside import (
     BoilerFireside,
+    _eval_surrogate_expr,
 )
 from idaes.models_extra.power_generation.unit_models.tests.datadictionary import (
     data_dic,
@@ -267,3 +271,62 @@ def test_build_option2(build_unit_option2):
     assert isinstance(m.fs.unit.ratio_PA2coal, pyo.Var)
     assert isinstance(m.fs.unit.roof_heat, pyo.Var)
     assert m.fs.unit.config.property_package is m.fs.prop_fluegas
+
+
+@pytest.mark.unit
+def test_generic_surrogates(build_unit):
+    from idaes.models_extra.power_generation.flowsheets.subcritical_power_plant.generic_surrogate_dict import (
+        data_dic as generic_surrogates,
+    )
+
+    boiler = build_unit.fs.unit
+    for expr in generic_surrogates.values():
+        assert _eval_surrogate_expr(expr, boiler, 0).is_potentially_variable()
+    assert (
+        _eval_surrogate_expr("+b.value / 2 - (-3)**2", SimpleNamespace(value=4), 0)
+        == -7
+    )
+
+
+@pytest.mark.parametrize("key", [1, "pl", "roof", "flyash", "NOx"])
+@pytest.mark.unit
+def test_reject_surrogate_call(key):
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.properties = FlueGasParameterBlock()
+    expressions = dict(data_dic)
+    expressions[key] = "__import__('os').system('echo x')"
+    with patch("os.system") as system:
+        with pytest.raises(ValueError, match="Unsupported boiler surrogate"):
+            m.fs.unit = BoilerFireside(
+                property_package=m.fs.properties,
+                number_of_zones=12,
+                has_platen_superheater=True,
+                has_roof_superheater=True,
+                surrogate_dictionary=expressions,
+            )
+        system.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "b.__class__",
+        "b.x.__class__",
+        "unknown",
+        "abs(2)",
+        "exp(1, 2)",
+        "log(x=1)",
+        "b.x[t, unknown]",
+        "b.x[t, True]",
+        "b.x[0]",
+        "2 % 1",
+        "True",
+        "(lambda: 1)()",
+        "1 +",
+    ],
+)
+@pytest.mark.unit
+def test_reject_unsupported_surrogates(expr):
+    with pytest.raises(ValueError, match="boiler surrogate expression"):
+        _eval_surrogate_expr(expr, None, 0)

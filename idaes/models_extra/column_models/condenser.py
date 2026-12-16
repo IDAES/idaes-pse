@@ -452,7 +452,7 @@ see property package for documentation.}""",
 
             for k in port_obj.vars:
                 for i in port_obj.vars[k].keys():
-                    if isinstance(i, float):
+                    if not isinstance(i, tuple):
                         stream_attributes[n][k] = value(port_obj.vars[k][time_point])
                     else:
                         if len(i) == 2:

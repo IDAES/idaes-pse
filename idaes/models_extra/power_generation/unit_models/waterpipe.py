@@ -28,7 +28,7 @@ Created: April 2019 by Jinliang Ma
 
 # Import Pyomo libraries
 from pyomo.common.config import ConfigBlock, ConfigValue, In, Bool
-from pyomo.environ import value, Var, Reference
+from pyomo.environ import Constraint, value, Var, Reference
 
 # Import IDAES cores
 from idaes.core import (
@@ -226,7 +226,7 @@ mixed phase not supported""",
 
         if (
             self.config.has_pressure_change is True
-            and self.config.momentum_balance_type != "none"
+            and self.config.momentum_balance_type != MomentumBalanceType.none
         ):
             self.deltaP = Reference(self.control_volume.deltaP)
 
@@ -389,6 +389,8 @@ mixed phase not supported""",
         # Total pressure change equation
         @self.Constraint(self.flowsheet().time, doc="Pressure drop")
         def pressure_change_total_eqn(b, t):
+            if not hasattr(b, "deltaP"):
+                return Constraint.Skip
             return b.deltaP[t] == (
                 b.deltaP_friction[t] + b.deltaP_gravity[t] + b.deltaP_area_change[t]
             )

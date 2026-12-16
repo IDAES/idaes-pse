@@ -16,6 +16,8 @@ Tests for turbine multistage model.
 Author: John Eslick
 """
 
+from io import StringIO
+
 import pytest
 
 import pyomo.environ as pyo
@@ -35,6 +37,82 @@ from idaes.models.properties.general_helmholtz import helmholtz_available
 
 # Set up solver
 solver = get_solver(options={"max_iter": 20})
+
+
+def _check_stream_table(turb, ports, time_point=0):
+    table = turb._get_stream_table_contents(time_point=time_point)
+    assert list(table.columns) == ["Units", *ports]
+    for name, port in ports.items():
+        assert table.loc["Molar Flow", name] == pytest.approx(
+            pyo.value(port.flow_mol[time_point])
+        )
+        assert table.loc["P", name] == pytest.approx(
+            pyo.value(port.pressure[time_point])
+        )
+
+    performance, serialized = turb.serialize_contents(time_point=time_point)
+    assert performance is None
+    assert serialized.equals(table)
+
+    output = StringIO()
+    turb.report(time_point=time_point, ostream=output)
+    report = output.getvalue()
+    assert "Stream Table" in report
+    for column in table.columns:
+        assert column in report
+
+
+@pytest.mark.skipif(not helmholtz_available(), reason="General Helmholtz not available")
+@pytest.mark.unit
+def test_default_stream_table():
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.properties = iapws95.Iapws95ParameterBlock()
+    m.fs.turb = HelmTurbineMultistage(property_package=m.fs.properties)
+    turb = m.fs.turb
+    _check_stream_table(
+        turb, {"Inlet": turb.inlet_split.inlet, "Outlet": turb.outlet_stage.outlet}
+    )
+
+
+@pytest.mark.skipif(not helmholtz_available(), reason="General Helmholtz not available")
+@pytest.mark.unit
+def test_stream_table_with_extractions_and_disconnects():
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False, time_set=[0, 1])
+    m.fs.properties = iapws95.Iapws95ParameterBlock()
+    m.fs.turb = HelmTurbineMultistage(
+        property_package=m.fs.properties,
+        num_hp=2,
+        num_ip=2,
+        num_lp=2,
+        hp_split_locations=[0, 1],
+        hp_split_num_outlets={1: 3},
+        hp_disconnect=[1],
+        ip_disconnect=[0, 1],
+        lp_disconnect=[0, 2],
+        lp_split_locations=[2],
+    )
+    turb = m.fs.turb
+    ports = {
+        "Inlet": turb.inlet_split.inlet,
+        "HP Split 0 outlet_2": turb.hp_split[0].outlet_2,
+        "HP Split 1 outlet_1": turb.hp_split[1].outlet_1,
+        "HP Split 1 outlet_2": turb.hp_split[1].outlet_2,
+        "HP Split 1 outlet_3": turb.hp_split[1].outlet_3,
+        "HP Stage 2 Inlet": turb.hp_stages[2].inlet,
+        "HP Stage 2 Outlet": turb.hp_stages[2].outlet,
+        "IP Stage 1 Inlet": turb.ip_stages[1].inlet,
+        "IP Stage 1 Outlet": turb.ip_stages[1].outlet,
+        "IP Stage 2 Inlet": turb.ip_stages[2].inlet,
+        "IP Stage 2 Outlet": turb.ip_stages[2].outlet,
+        "LP Stage 1 Inlet": turb.lp_stages[1].inlet,
+        "LP Split 2 outlet_2": turb.lp_split[2].outlet_2,
+        "Outlet": turb.outlet_stage.outlet,
+    }
+    for i, port in enumerate(ports.values(), start=1):
+        port.flow_mol[1].set_value(100 * i)
+    _check_stream_table(turb, ports, time_point=1)
 
 
 @pytest.mark.unit
@@ -160,6 +238,25 @@ def test_initialize():
     eq_cons = activated_equalities_generator(m)
     for c in eq_cons:
         assert abs(c.body() - c.lower) < 1e-4
+
+    _check_stream_table(
+        turb,
+        {
+            "Inlet": turb.inlet_split.inlet,
+            "HP Split 4 outlet_2": turb.hp_split[4].outlet_2,
+            "HP Split 7 outlet_1": turb.hp_split[7].outlet_1,
+            "HP Split 7 outlet_2": turb.hp_split[7].outlet_2,
+            "IP Stage 1 Inlet": turb.ip_stages[1].inlet,
+            "IP Split 5 outlet_2": turb.ip_split[5].outlet_2,
+            "IP Split 14 outlet_2": turb.ip_split[14].outlet_2,
+            "IP Split 14 outlet_3": turb.ip_split[14].outlet_3,
+            "LP Split 4 outlet_2": turb.lp_split[4].outlet_2,
+            "LP Split 7 outlet_2": turb.lp_split[7].outlet_2,
+            "LP Split 9 outlet_2": turb.lp_split[9].outlet_2,
+            "LP Split 11 outlet_2": turb.lp_split[11].outlet_2,
+            "Outlet": turb.outlet_stage.outlet,
+        },
+    )
 
 
 @pytest.mark.skipif(not helmholtz_available(), reason="General Helmholtz not available")

@@ -42,6 +42,7 @@ from idaes.models_extra.power_generation.unit_models.helm import HelmValve as St
 from idaes.core.util.config import is_physical_parameter_block
 from idaes.core.util import from_json, to_json, StoreSpec
 from idaes.core.util.initialization import propagate_state
+from idaes.core.util.tables import create_stream_table_dataframe
 import idaes.core.util.scaling as iscale
 
 import idaes.logger as idaeslog
@@ -830,7 +831,49 @@ class HelmTurbineMultistageData(UnitModelBlockData):
             iscale.constraint_scaling_transform(c, power_scale, overwrite=False)
 
     def _get_stream_table_contents(self, time_point=0):
-        raise NotImplementedError(
-            "The multi-stage turbine model has not implemented the code necessary to "
-            "construct a stream table."
+        """Report extractions and both ends of each break in the steam path."""
+        streams = {"Inlet": self.inlet_split.inlet}
+
+        def add_splitter(label, splitter, disconnected=False):
+            for name in splitter.outlet_list:
+                if name != "outlet_1" or disconnected:
+                    streams[f"{label} {name}"] = getattr(splitter, name)
+
+        if 0 in self.hp_split:
+            add_splitter("HP Split 0", self.hp_split[0])
+
+        sections = (
+            ("HP", self.hp_stages, self.hp_split, self.config.hp_disconnect),
+            ("IP", self.ip_stages, self.ip_split, self.config.ip_disconnect),
+            ("LP", self.lp_stages, self.lp_split, self.config.lp_disconnect),
         )
+        for index, (section, stages, splitters, disconnect) in enumerate(sections):
+            for i in stages:
+                next_inlet = None
+                if i < len(stages):
+                    if i in disconnect:
+                        next_inlet = (
+                            f"{section} Stage {i + 1} Inlet",
+                            stages[i + 1].inlet,
+                        )
+                elif index + 1 < len(sections):
+                    # Either section can specify a break at their shared boundary.
+                    next_section, next_stages, _, next_disconnect = sections[index + 1]
+                    if i in disconnect or 0 in next_disconnect:
+                        next_inlet = (
+                            f"{next_section} Stage 1 Inlet",
+                            next_stages[1].inlet,
+                        )
+
+                if i in splitters:
+                    add_splitter(
+                        f"{section} Split {i}", splitters[i], next_inlet is not None
+                    )
+                elif next_inlet is not None:
+                    streams[f"{section} Stage {i} Outlet"] = stages[i].outlet
+                if next_inlet is not None:
+                    name, port = next_inlet
+                    streams[name] = port
+
+        streams["Outlet"] = self.outlet_stage.outlet
+        return create_stream_table_dataframe(streams, time_point=time_point)

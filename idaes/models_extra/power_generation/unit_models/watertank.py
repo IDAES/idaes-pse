@@ -34,7 +34,7 @@ Created: November 04 2020
 # pylint: disable=missing-function-docstring
 
 # Import Pyomo libraries
-from pyomo.environ import value, Var, Reference, acos
+from pyomo.environ import Constraint, value, Var, Reference, acos
 from pyomo.common.config import ConfigBlock, ConfigValue, In, Bool
 
 # Import IDAES cores
@@ -247,7 +247,7 @@ see property package for documentation.}""",
 
         if (
             self.config.has_pressure_change is True
-            and self.config.momentum_balance_type != "none"
+            and self.config.momentum_balance_type != MomentumBalanceType.none
         ):
             self.deltaP = Reference(self.control_volume.deltaP)
 
@@ -272,9 +272,9 @@ see property package for documentation.}""",
             self.tank_width = Var(initialize=1.0, doc="Width of the tank")
             self.tank_length = Var(initialize=1.0, doc="Length of the tank")
 
-        elif (
-            self.config.tank_type == "horizontal_cylindrical_tank"
-            or "vertical_cylindrical_tank"
+        elif self.config.tank_type in (
+            "horizontal_cylindrical_tank",
+            "vertical_cylindrical_tank",
         ):
             # Declare a variable for diameter of the tank
             self.tank_diameter = Var(initialize=0.5, doc="Inside diameter of the tank")
@@ -352,6 +352,8 @@ see property package for documentation.}""",
         # Pressure change equation due gravity
         @self.Constraint(self.flowsheet().time, doc="pressure drop")
         def pressure_change_eqn(b, t):
+            if not hasattr(b, "deltaP"):
+                return Constraint.Skip
             return (
                 b.deltaP[t]
                 == b.control_volume.properties_in[t].dens_mass_phase["Liq"]

@@ -68,11 +68,12 @@ The surrogate models are typically a function of:
 
 """
 
+import ast
+import operator
+
 # Import Pyomo libraries
 from pyomo.common.config import ConfigBlock, ConfigValue, Bool
 
-# TODO: log is required for eval - need to work out how to make this explicit
-# pylint: disable=W0611
 from pyomo.environ import (
     Var,
     Param,
@@ -96,6 +97,64 @@ from idaes.core.solvers import get_solver
 
 __author__ = "Boiler Team (J. Ma, M. Zamarripa)"
 __version__ = "1.0.0"
+
+
+_BINARY_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Pow: operator.pow,
+}
+_UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_FUNCTIONS = {"exp": exp, "log": log}
+
+
+def _eval_surrogate_expr(expr_str, b, t):
+    """Build a Pyomo expression from arithmetic on boiler components."""
+
+    def evaluate(node):
+        match node:
+            case ast.Constant(value=x) if type(x) in (int, float):
+                return x
+            case ast.BinOp(left=left, op=op, right=right) if type(op) in _BINARY_OPS:
+                return _BINARY_OPS[type(op)](evaluate(left), evaluate(right))
+            case ast.UnaryOp(op=op, operand=operand) if type(op) in _UNARY_OPS:
+                return _UNARY_OPS[type(op)](evaluate(operand))
+            case ast.Call(func=ast.Name(id=name), args=[arg], keywords=[]) if (
+                name in _FUNCTIONS
+            ):
+                return _FUNCTIONS[name](evaluate(arg))
+            case ast.Attribute(
+                value=ast.Attribute(value=ast.Name(id="b"), attr="secondary_air_inlet"),
+                attr="temperature",
+            ):
+                return b.secondary_air_inlet.temperature
+            case ast.Attribute(
+                value=ast.Name(id="b"), attr=name
+            ) if not name.startswith("_"):
+                return getattr(b, name)
+            case ast.Subscript(
+                value=ast.Attribute() as component, slice=ast.Name(id="t")
+            ):
+                return evaluate(component)[t]
+            case ast.Subscript(
+                value=ast.Attribute() as component,
+                slice=ast.Tuple(elts=[ast.Name(id="t"), *indices]),
+            ):
+                if indices and all(
+                    isinstance(i, ast.Constant)
+                    and isinstance(i.value, int)
+                    and not isinstance(i.value, bool)
+                    for i in indices
+                ):
+                    return evaluate(component)[(t, *(i.value for i in indices))]
+        raise ValueError("Unsupported boiler surrogate expression")
+
+    try:
+        return evaluate(ast.parse(expr_str.strip(), mode="eval").body)
+    except (SyntaxError, AttributeError) as err:
+        raise ValueError("Invalid boiler surrogate expression") from err
 
 
 # ----------------------------------------------------------------------------
@@ -277,11 +336,9 @@ ratio, PA to coal ratio, and lower stoichiometric ratio,
             doc="Surrogate model for heat loss" " to water wall zones",
         )
         def eq_surr_waterwall_heat(b, t, z):
-            # Evaluating surrogate expression
-            # pylint: disable=W0123
-            return b.waterwall_heat[t, z] * b.fcorrection_heat_ww[t] == eval(
-                data_dict[z]
-            )
+            return b.waterwall_heat[t, z] * b.fcorrection_heat_ww[
+                t
+            ] == _eval_surrogate_expr(data_dict[z], b, t)
 
         if self.config.has_platen_superheater is True:
 
@@ -290,11 +347,9 @@ ratio, PA to coal ratio, and lower stoichiometric ratio,
                 doc="Surrogate model for heat loss" " to platen superheater",
             )
             def eq_surr_platen_heat(b, t):
-                # Evaluating surrogate expression
-                # pylint: disable=W0123
-                return b.platen_heat[t] * b.fcorrection_heat_platen[t] == eval(
-                    data_dict["pl"]
-                )
+                return b.platen_heat[t] * b.fcorrection_heat_platen[
+                    t
+                ] == _eval_surrogate_expr(data_dict["pl"], b, t)
 
         if self.config.has_roof_superheater is True:
 
@@ -303,11 +358,9 @@ ratio, PA to coal ratio, and lower stoichiometric ratio,
                 doc="Surrogate model for heat loss in " " the roof and backpass heater",
             )
             def eq_surr_roof_heat(b, t):
-                # Evaluating surrogate expression
-                # pylint: disable=W0123
-                return b.roof_heat[t] * b.fcorrection_heat_ww[t] == eval(
-                    data_dict["roof"]
-                )
+                return b.roof_heat[t] * b.fcorrection_heat_ww[
+                    t
+                ] == _eval_surrogate_expr(data_dict["roof"], b, t)
 
         # Constraints for unburned carbon
         @self.Constraint(
@@ -315,9 +368,7 @@ ratio, PA to coal ratio, and lower stoichiometric ratio,
             doc="Surrogate model for" " mass fraction of unburned carbon",
         )
         def eq_surr_ln_ubc(b, t):
-            # Evaluating surrogate expression
-            # pylint: disable=W0123
-            return b.ubc_in_flyash[t] == eval(data_dict["flyash"])
+            return b.ubc_in_flyash[t] == _eval_surrogate_expr(data_dict["flyash"], b, t)
 
         # Constraints for NOx in mol fraction, surrogate model in PPM,
         # converted to mass fraction
@@ -326,9 +377,9 @@ ratio, PA to coal ratio, and lower stoichiometric ratio,
             doc="NOx in mol fraction" "surrogate model must be in PPM",
         )
         def eq_surr_nox(b, t):
-            # Evaluating surrogate expression
-            # pylint: disable=W0123
-            return b.frac_mol_NOx_fluegas[t] * 1e6 == eval(data_dict["NOx"])
+            return b.frac_mol_NOx_fluegas[t] * 1e6 == _eval_surrogate_expr(
+                data_dict["NOx"], b, t
+            )
 
         #                    # 1e6 conversion factor from PPM to mol fract
 

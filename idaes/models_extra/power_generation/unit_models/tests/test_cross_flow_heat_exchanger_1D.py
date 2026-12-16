@@ -44,7 +44,7 @@ optarg = {
 }
 
 
-def _create_model(pressure_drop, lagrange_legendre=False):
+def _create_model(pressure_drop, lagrange_legendre=False, shell_is_hot=True):
     m = pyo.ConcreteModel()
     m.fs = FlowsheetBlock(dynamic=False)
     m.fs.h2_side_prop_params = GenericParameterBlock(
@@ -70,7 +70,7 @@ def _create_model(pressure_drop, lagrange_legendre=False):
             "transformation_method": "dae.finite_difference",
             "transformation_scheme": "BACKWARD",
         },
-        "shell_is_hot": True,
+        "shell_is_hot": shell_is_hot,
         "flow_type": HeatExchangerFlowPattern.countercurrent,
         "finite_elements": 12,
         "tube_arrangement": "staggered",
@@ -153,6 +153,24 @@ def _create_model(pressure_drop, lagrange_legendre=False):
     iscale.calculate_scaling_factors(m)
 
     return m
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("shell_is_hot", [True, False])
+def test_stream_table_ports(shell_is_hot):
+    m = _create_model(pressure_drop=False, shell_is_hot=shell_is_hot)
+    hx = m.fs.heat_exchanger
+    hx.shell_outlet.temperature[0].set_value(650)
+    hx.tube_outlet.temperature[0].set_value(550)
+
+    table = hx._get_stream_table_contents()
+    hot, cold = ("shell", "tube") if shell_is_hot else ("tube", "shell")
+    for label, side in (("Hot", hot), ("Cold", cold)):
+        for end in ("Inlet", "Outlet"):
+            port = getattr(hx, f"{side}_{end.lower()}")
+            assert table.loc["Temperature", f"{label} {end}"] == pyo.value(
+                port.temperature[0]
+            )
 
 
 def _check_model_statistics(m, deltaP):
