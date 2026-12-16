@@ -1743,6 +1743,8 @@ class HelmholtzStateBlockData(StateBlockData):
         return EnergyBalanceType.enthalpyTotal
 
     def get_material_flow_basis(b):
+        if b.amount_basis == AmountBasis.MASS:
+            return MaterialFlowBasis.mass
         return MaterialFlowBasis.molar
 
     def define_state_vars(self):
