@@ -1284,6 +1284,16 @@ class ControlVolume0DBlockData(ControlVolumeBlockData):
                     )
                 )
         if has_heat_of_reaction:
+            if getattr(
+                self.config.property_package.config,
+                "include_enthalpy_of_formation",
+                False,
+            ):
+                raise ConfigurationError(
+                    f"{self.name} has_heat_of_reaction=True would double count "
+                    "the heat of reaction because the property package has "
+                    "include_enthalpy_of_formation=True."
+                )
             if not (
                 hasattr(self, "rate_reaction_extent")
                 or hasattr(self, "equilibrium_reaction_extent")

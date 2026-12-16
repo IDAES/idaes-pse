@@ -31,7 +31,7 @@ from pyomo.environ import (
 )
 from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 from pyomo.dae import ContinuousSet, DerivativeVar
-from pyomo.common.config import ConfigBlock
+from pyomo.common.config import ConfigBlock, ConfigValue
 from pyomo.core.base.constraint import ConstraintData
 from idaes.core import (
     ControlVolume1DBlock,
@@ -3322,6 +3322,35 @@ def test_add_total_enthalpy_balances_dh_rxn_no_extents():
 
     with pytest.raises(ConfigurationError):
         m.fs.cv.add_total_enthalpy_balances(has_heat_of_reaction=True)
+
+
+@pytest.mark.unit
+def test_add_total_enthalpy_balances_formation_enthalpy():
+    m = ConcreteModel()
+    m.fs = Flowsheet(dynamic=False)
+    m.fs.pp = PhysicalParameterTestBlock()
+    m.fs.pp.config.declare("include_enthalpy_of_formation", ConfigValue(default=True))
+    m.fs.rp = ReactionParameterTestBlock(property_package=m.fs.pp)
+
+    m.fs.cv = ControlVolume1DBlock(
+        property_package=m.fs.pp,
+        reaction_package=m.fs.rp,
+        transformation_method="dae.finite_difference",
+        transformation_scheme="BACKWARD",
+        finite_elements=10,
+    )
+
+    m.fs.cv.add_geometry()
+    m.fs.cv.add_state_blocks(has_phase_equilibrium=False)
+    m.fs.cv.add_reaction_blocks(has_equilibrium=False)
+    m.fs.cv.add_phase_component_balances(has_rate_reactions=True)
+
+    with pytest.raises(ConfigurationError, match="would double count"):
+        m.fs.cv.add_total_enthalpy_balances(has_heat_of_reaction=True)
+
+    m.fs.cv.add_total_enthalpy_balances(has_heat_of_reaction=False)
+    assert isinstance(m.fs.cv.enthalpy_balances, Constraint)
+    assert not hasattr(m.fs.cv, "heat_of_reaction")
 
 
 @pytest.mark.unit
