@@ -30,7 +30,37 @@ Each phase in the `phases` argument must be assigned a valid phase type from tho
 Equations of State
 ^^^^^^^^^^^^^^^^^^
 
-Equations of state (or equivalent methods) describe the relationship between different thermophysical properties within a mixture and ensure that the behavior of these are thermodynamically consistent. Each phase must be assigned an Equation of State (or equivalent method) in the form of a Python module which will assemble the necessary variables, constraints and expressions associated with the desired approach.
+In the Modular Property Framework, ``equation_of_state`` selects the model
+that calculates thermophysical properties for a phase. It is not limited to a
+pressure–volume–temperature relation such as a cubic equation of state.
+For example, the framework also supports activity-coefficient models
+such as electrolyte NRTL for nonideal liquid phases.
+
+Every configured phase needs an ``equation_of_state`` entry even if it does
+not use a cubic equation of state. The phase type alone does not select
+a property model. If the entry is omitted, building the
+``GenericParameterBlock`` raises a ``ConfigurationError`` that identifies
+the phase.
+
+For example, to model an ideal liquid solution and an ideal vapor, use the
+same :doc:`eos/ideal` model for both phases in the ``phases`` configuration
+argument:
+
+.. code-block:: python
+
+    from idaes.core import LiquidPhase, VaporPhase
+    from idaes.models.properties.modular_properties.eos.ideal import Ideal
+
+    phases = {
+        "Liq": {"type": LiquidPhase, "equation_of_state": Ideal},
+        "Vap": {"type": VaporPhase, "equation_of_state": Ideal},
+    }
+
+``Ideal`` uses the ideal gas law for vapor density, but not for liquid
+density. For a liquid it uses the configured pure-component properties
+to calculate mixture properties. Supply the pure-component methods that
+the selected phase model and requested properties need. The same
+configuration requirement applies to solid phases.
 
 A wide range of equations of states are available in literature for different applications and levels of rigor, and the IDAES Generic Property Package Framework provides a number of prebuilt modules for users, which are listed below.
 
