@@ -15,10 +15,12 @@
 from inspect import signature
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 from pyomo.environ import ConcreteModel, Var
+from scipy import sparse
 
-from idaes.apps.uncertainty_propagation import sens
+from idaes.apps.uncertainty_propagation import sens, uncertainties
 from idaes.apps.uncertainty_propagation.uncertainties import propagate_uncertainty
 
 
@@ -95,3 +97,39 @@ def test_propagate_uncertainty_invalid_model():
     ) as exc:
         propagate_uncertainty(model_uncertain=123, theta={}, cov=[], theta_names=[])
     assert isinstance(exc.value.__cause__, TypeError)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "theta, message",
+    [({"x": 1}, "cov must be a n x n matrix"), ({}, "same number")],
+)
+def test_parameter_dimensions(theta, message):
+    with pytest.raises(ValueError, match=message):
+        propagate_uncertainty(ConcreteModel(), theta, np.eye(2 if theta else 1), ["x"])
+
+
+@pytest.mark.unit
+def test_propagate_objective_variance(monkeypatch):
+    model = ConcreteModel()
+    model.x = Var()
+    monkeypatch.setattr(
+        uncertainties, "get_dsdp", Mock(return_value=(sparse.eye(1), ["x"]))
+    )
+    monkeypatch.setattr(
+        uncertainties,
+        "get_dfds_dcds",
+        Mock(return_value=(np.array([3.0]), None, ["x"], ["obj"], {})),
+    )
+    result = propagate_uncertainty(model, {"x": 2}, np.array([[4.0]]), ["x"])
+    assert result.propagation_f == 36.0
+    assert model.x.bounds == (2, 2)
+
+
+@pytest.mark.unit
+def test_clean_parameter_names():
+    assert uncertainties.clean_variable_name(["x['a b']", "y"]) == (
+        ["x[ab]", "y"],
+        {"x[ab]": "x['a b']", "y": "y"},
+        True,
+    )

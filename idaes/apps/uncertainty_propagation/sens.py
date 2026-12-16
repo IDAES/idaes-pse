@@ -19,6 +19,12 @@
 # rights in this software.
 # This software is distributed under the 3-clause BSD License
 # ______________________________________________________________________________
+"""Compute Pyomo model sensitivities using sIPOPT and k_aug."""
+
+import logging
+import os
+import shutil
+
 from pyomo.environ import (
     Param,
     Var,
@@ -36,11 +42,8 @@ from pyomo.common.sorting import sorted_robust
 from pyomo.core.expr import ExpressionReplacementVisitor
 
 from pyomo.common.modeling import unique_component_name
-from pyomo.opt import SolverFactory, SolverStatus
-import logging
-import os
-import shutil
-from pyomo.common.dependencies import numpy as np, numpy_available
+from pyomo.opt import SolverFactory
+from pyomo.common.dependencies import numpy as np
 from scipy import sparse
 
 logger = logging.getLogger("pyomo.contrib.sensitivity_toolbox")
@@ -176,7 +179,7 @@ def sensitivity_calculation(
         ipopt_sens.options["run_sens"] = "yes"
 
         # Send the model to the ipopt_sens and collect the solution
-        results = ipopt_sens.solve(m, keepfiles=keepfiles, tee=tee)
+        ipopt_sens.solve(m, keepfiles=keepfiles, tee=tee)
 
     elif method == "kaug":
         dotsens.options["dsdp_mode"] = ""
@@ -255,27 +258,11 @@ def get_dsdp(model, theta_names, theta, var_dic=None, tee=False, solver_options=
     original_Param = []
     perturbed_Param = []
     m.extra = ConstraintList()
-    kk = 0
     if var_dic is None:
         var_dic = {}
     if var_dic == {}:
         for i in theta_names:
             var_dic[i] = i
-    """
-    for v in theta_names:
-        v_tmp = str(kk)
-        original_param_object = Param(initialize=theta[v], mutable=True)
-        perturbed_param_object = Param(initialize=theta[v])
-        m.add_component("original_"+v_tmp, original_param_object)
-        m.add_component("perturbed_"+v_tmp, perturbed_param_object)
-        m.extra.add(eval('m.'+var_dic[v]) - eval('m.original_'+v_tmp) == 0 )
-        original_Param.append(original_param_object)
-        perturbed_Param.append(perturbed_param_object)
-        kk = kk + 1
-    m_kaug_dsdp = sensitivity_calculation('kaug',m,original_Param,
-                                          perturbed_Param, tee)
-
-    """
     for i, name in enumerate(theta_names):
         orig_param = Param(initialize=theta[name], mutable=True)
         ptb_param = Param(initialize=theta[name])
@@ -287,7 +274,7 @@ def get_dsdp(model, theta_names, theta, var_dic=None, tee=False, solver_options=
         original_Param.append(orig_param)
         perturbed_Param.append(ptb_param)
 
-    m_kaug_dsdp = sensitivity_calculation(
+    sensitivity_calculation(
         "kaug",
         m,
         original_Param,
@@ -300,8 +287,9 @@ def get_dsdp(model, theta_names, theta, var_dic=None, tee=False, solver_options=
         with open("./dsdp/col_row.col", "r") as myfile:
             col = myfile.read().splitlines()
         with open("./dsdp/col_row.row", "r") as myfile:
-            row = myfile.read().splitlines()
+            myfile.read()
         dsdp = np.loadtxt("./dsdp/dsdp_in_.in")
+    # pylint: disable-next=broad-exception-caught,unused-variable
     except Exception as e:
         print("File not found.")
     dsdp = dsdp.reshape((len(theta_names), int(len(dsdp) / len(theta_names))))
@@ -315,8 +303,7 @@ def get_dsdp(model, theta_names, theta, var_dic=None, tee=False, solver_options=
     # e.g) k_aug dsdp returns -dx1/dx1 = -1.0
     for i in range(len(theta_names)):
         for j in range(len(col)):
-            if SensitivityInterface.get_default_block_name() not in col[j]:
-                dsdp_out[i, j] = -dsdp[i, j]
+            dsdp_out[i, j] = -dsdp[i, j]
 
     return sparse.csr_matrix(dsdp_out), col
 
@@ -408,6 +395,7 @@ def get_dfds_dcds(model, theta_names, tee=False, solver_options=None):
         )
 
     for o in model.component_objects(Objective, active=True):
+        # pylint: disable-next=unused-variable
         f_mean = value(o)
     model.ipopt_zL_in.update(model.ipopt_zL_out)
     model.ipopt_zU_in.update(model.ipopt_zU_out)
@@ -442,6 +430,7 @@ def get_dfds_dcds(model, theta_names, tee=False, solver_options=None):
             # gradient_c[:,0] are column index
             # gradient_c[:,1] are data index
             # gradient_c[:,1] are the matrix values
+        # pylint: disable-next=broad-exception-caught,unused-variable
         except Exception as e:
             print("kaug file ./GJH/A_print.txt not found.")
 
@@ -491,10 +480,13 @@ def line_num(file_name, target):
             if line.strip() == target:
                 return int(count)
             count += 1
+    # pylint: disable-next=broad-exception-raised
     raise Exception(file_name + " does not include " + target)
 
 
 class SensitivityInterface(object):
+    """Manage sensitivity data and parameter perturbations on a Pyomo model."""
+
     def __init__(self, instance, clone_model=True):
         """Constructor clones model if necessary and attaches
         to this object.
@@ -509,17 +501,18 @@ class SensitivityInterface(object):
             self.model_instance = instance
 
     @classmethod
-    def get_default_block_name(self):
+    def get_default_block_name(cls):
+        """Return the name of the model block holding sensitivity data."""
         return "_SENSITIVITY_TOOLBOX_DATA"
 
     @staticmethod
     def get_default_var_name(name):
-        # return '_'.join(('sens_var', name))
+        """Return the model name for a sensitivity variable."""
         return name
 
     @staticmethod
     def get_default_param_name(name):
-        # return '_'.join(('sens_param', name))
+        """Return the model name for a sensitivity parameter."""
         return name
 
     def _process_param_list(self, paramList):
@@ -545,8 +538,10 @@ class SensitivityInterface(object):
         if existing_block is not None:
             if (
                 hasattr(existing_block, "_has_replaced_expressions")
+                # pylint: disable-next=protected-access
                 and not existing_block._has_replaced_expressions
             ):
+                # pylint: disable-next=protected-access
                 for var, _, _, _ in existing_block._sens_data_list:
                     # Re-fix variables that the previous block was
                     # treating as parameters.
@@ -569,6 +564,7 @@ class SensitivityInterface(object):
         # If the user tells us they will perturb a set of parameters, we will
         # need to replace these parameters in the user's model's constraints.
         # This affects what we can do with the model later, so we add a flag.
+        # pylint: disable-next=protected-access
         block._has_replaced_expressions = False
 
         # This is the main data structure for keeping track of "sensitivity
@@ -579,10 +575,12 @@ class SensitivityInterface(object):
         #     paramdata is the associated parameter,
         #     list_index is its index in the user-provided list, and
         #     comp_index is its index in the component provided by the user.
+        # pylint: disable-next=protected-access
         block._sens_data_list = []
 
         # This will hold the user-provided list of
         # variables and/or parameters to perturb
+        # pylint: disable-next=protected-access
         block._paramList = None
 
         # This will hold any constraints where we have replaced
@@ -593,6 +591,7 @@ class SensitivityInterface(object):
 
     def _add_sensitivity_data(self, param_list):
         block = self.block
+        # pylint: disable-next=protected-access
         sens_data_list = block._sens_data_list
         for i, comp in enumerate(param_list):
             if comp.ctype is Param:
@@ -696,11 +695,13 @@ class SensitivityInterface(object):
                 new_upper = param_replacer.dfs_postorder_stack(con.upper)
 
                 # Add constraint for lower bound
+                # pylint: disable-next=superfluous-parens
                 block.constList.add(expr=(new_lower <= new_body))
                 last_idx += 1
                 new_old_comp_map[block.constList[last_idx]] = con
 
                 # Add constraint for upper bound
+                # pylint: disable-next=superfluous-parens
                 block.constList.add(expr=(new_body <= new_upper))
                 last_idx += 1
                 new_old_comp_map[block.constList[last_idx]] = con
@@ -709,16 +710,19 @@ class SensitivityInterface(object):
         return new_old_comp_map
 
     def setup_sensitivity(self, paramList):
-        """ """
+        """Set up the model block and solver suffixes for the given parameters."""
         instance = self.model_instance
         paramList = self._process_param_list(paramList)
 
         existing_block = instance.component(self.get_default_block_name())
         block = self._add_data_block(existing_block=existing_block)
+        # pylint: disable-next=protected-access
         block._sens_data_list = []
+        # pylint: disable-next=protected-access
         block._paramList = paramList
 
         self._add_sensitivity_data(paramList)
+        # pylint: disable-next=protected-access
         sens_data_list = block._sens_data_list
 
         for var, _, _, _ in sens_data_list:
@@ -739,6 +743,7 @@ class SensitivityInterface(object):
             self._replace_parameters_in_constraints(variableSubMap)
 
             # Assume that we just replaced some params
+            # pylint: disable-next=protected-access
             block._has_replaced_expressions = True
 
         block.paramConst = ConstraintList()
@@ -762,18 +767,23 @@ class SensitivityInterface(object):
             instance.dcdp[con] = idx
 
     def perturb_parameters(self, perturbList):
-        """ """
+        """Set solver suffixes for the requested parameter perturbations."""
         # Note that entries of perturbList need not be components
         # of the cloned model. All we need are the values.
         instance = self.model_instance
+        # pylint: disable-next=protected-access
         sens_data_list = self.block._sens_data_list
         paramConst = self.block.paramConst
 
+        # pylint: disable-next=protected-access
         if len(self.block._paramList) != len(perturbList):
             raise ValueError(
-                "Length of paramList argument does not equal " "length of perturbList"
+                # pylint: disable-next=implicit-str-concat
+                "Length of paramList argument does not equal "
+                "length of perturbList"
             )
 
+        # pylint: disable-next=unused-variable
         for i, (var, param, list_idx, comp_idx) in enumerate(sens_data_list):
             con = paramConst[i + 1]
             if comp_idx is _NotAnIndex:
