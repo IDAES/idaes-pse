@@ -142,7 +142,7 @@ class DiamondLattice(UnitCellLattice):
                 )
                 result.applyTransF(RotateFunc.fromAxisAngle(axis, angle))
                 return result
-        return ValueError("DiamondLattice.alignedWith: Input direction is not correct.")
+        raise ValueError("DiamondLattice.alignedWith: Input direction is not correct.")
 
     # === MANIPULATION METHODS
     def applyTransF(self, TransF):
@@ -252,7 +252,7 @@ class DiamondLattice(UnitCellLattice):
                 raise NotImplementedError(
                     "DiamondLattice.getLayerSpacing: Input direction is not supported."
                 )
-        return ValueError(
+        raise ValueError(
             "DiamondLattice.getLayerSpacing: Input direction is not correct."
         )
 
@@ -266,7 +266,7 @@ class DiamondLattice(UnitCellLattice):
                 raise NotImplementedError(
                     "DiamondLattice.getShellSpacing: Input direction is not supported."
                 )
-        return ValueError("The input direction is not correct.")
+        raise ValueError("The input direction is not correct.")
 
     def getUniqueLayerCount(self, MI):
         if (type(MI) is str) and (len(MI) == 3) and all(x.isdigit() for x in MI):
@@ -282,4 +282,4 @@ class DiamondLattice(UnitCellLattice):
                 raise NotImplementedError(
                     "DiamondLattice.getUniqueLayerCount: Input direction is not supported."
                 )
-        return ValueError("The input direction is not correct.")
+        raise ValueError("The input direction is not correct.")
