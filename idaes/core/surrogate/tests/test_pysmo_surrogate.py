@@ -408,6 +408,31 @@ class TestTrainedSurrogate:
             assert init_func.get_result(init_func.output_labels[i]) == pysmo_outputs[i]
 
 
+@pytest.mark.unit
+def test_polynomial_feature_round_trip(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    labels = ["x", "x1", "x10"]
+    inputs = pd.DataFrame(
+        np.random.default_rng(42).uniform(1, 2, (30, 3)), columns=labels
+    )
+    expected = np.exp(inputs.x) + inputs.x1 / inputs.x10
+    trainer = PysmoPolyTrainer(
+        input_labels=labels,
+        output_labels=["y"],
+        training_dataframe=inputs.assign(y=expected),
+        maximum_polynomial_order=1,
+        solution_method="mle",
+        extra_features=["exp(x)", "x1 / x10"],
+    )
+    surrogate = PysmoSurrogate(trainer.train_surrogate(), labels, ["y"])
+    predictions = surrogate.evaluate_surrogate(inputs)
+    np.testing.assert_allclose(predictions["y"], expected)
+    path = tmp_path / "polynomial.json"
+    surrogate.save_to_file(path)
+    loaded = PysmoSurrogate.load_from_file(path)
+    pd.testing.assert_frame_equal(loaded.evaluate_surrogate(inputs), predictions)
+
+
 class TestPysmoPolyTrainer:
     @pytest.fixture
     def pysmo_poly_trainer(self):
@@ -423,6 +448,16 @@ class TestPysmoPolyTrainer:
             training_dataframe=data,
         )
         return poly_trainer
+
+    @pytest.mark.unit
+    def test_invalid_extra_feature(self, pysmo_poly_trainer):
+        pysmo_poly_trainer.config.maximum_polynomial_order = 1
+        pysmo_poly_trainer.config.extra_features = ["unknown"]
+        with pytest.raises(ValueError, match="Additional features") as exc:
+            pysmo_poly_trainer._create_model(
+                pysmo_poly_trainer._training_dataframe, "z1"
+            )
+        assert isinstance(exc.value.__cause__, ValueError)
 
     @pytest.mark.unit
     def test_unsafe_extra_feature(self, pysmo_poly_trainer, tmp_path):

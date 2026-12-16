@@ -26,7 +26,17 @@ _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
 def parse_expression(expression):
-    """Parse a surrogate expression for repeated evaluation."""
+    """Parse a surrogate expression for repeated evaluation.
+
+    Args:
+        expression: String containing a single expression.
+
+    Returns:
+        The root AST node of the expression. Evaluation checks supported syntax.
+
+    Raises:
+        ValueError: If the input is not a string or has invalid syntax.
+    """
     if not isinstance(expression, str):
         raise ValueError("Expected a string expression")
     try:
@@ -36,7 +46,25 @@ def parse_expression(expression):
 
 
 def evaluate_expression(tree, variables, functions, *, allow_equality=False):
-    """Interpret a parsed expression with numeric or symbolic variable values."""
+    """Interpret a parsed expression with numeric or symbolic variable values.
+
+    Args:
+        tree: Expression node returned by parse_expression.
+        variables: Mapping of allowed names to values. Indexed values accept
+            string or integer keys. Bare labels in IndexedParam[label] are
+            literal strings in serialized Pyomo expressions.
+        functions: Mapping of allowed function names to callables.
+        allow_equality: Whether to allow a single equality comparison.
+
+    Returns:
+        The numeric or symbolic result of the expression.
+
+    Raises:
+        ValueError: If the expression uses unsupported syntax or unknown names.
+        LookupError: If an indexed value has no matching key.
+        TypeError: If an operation or function receives invalid arguments.
+        ArithmeticError: If an arithmetic operation fails.
+    """
 
     def evaluate(node):
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
@@ -47,10 +75,14 @@ def evaluate_expression(tree, variables, functions, *, allow_equality=False):
             isinstance(node, ast.Subscript)
             and isinstance(node.value, ast.Name)
             and node.value.id in variables
-            and isinstance(node.slice, ast.Constant)
-            and type(node.slice.value) in (str, int)
         ):
-            return variables[node.value.id][node.slice.value]
+            if node.value.id == "IndexedParam" and isinstance(node.slice, ast.Name):
+                return variables[node.value.id][node.slice.id]
+            if isinstance(node.slice, ast.Constant) and type(node.slice.value) in (
+                str,
+                int,
+            ):
+                return variables[node.value.id][node.slice.value]
         if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
             return _BINARY[type(node.op)](evaluate(node.left), evaluate(node.right))
         if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:

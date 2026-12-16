@@ -32,6 +32,12 @@ def test_arithmetic():
         )
 
 
+def test_indexed_param_labels():
+    tree = parse_expression("IndexedParam[x1] + IndexedParam['x 1']")
+    variables = {"IndexedParam": {"x1": 2, "x 1": 3}, "x1": 7}
+    assert evaluate_expression(tree, variables, {}) == 5
+
+
 def test_equality():
     x = Var()
     x.construct()
