@@ -487,6 +487,26 @@ Dulmage-Mendelsohn Over-Constrained Set
         assert stream.getvalue() == expected
 
     @pytest.mark.component
+    def test_zero_jacobian_norms(self):
+        model = ConcreteModel()
+        model.x = Var(initialize=0)
+        model.y = Var(initialize=1)
+        model.c1 = Constraint(expr=model.x**2 == 0)
+        model.c2 = Constraint(expr=1e8 * model.y == 1e8)
+        dt = DiagnosticsToolbox(model)
+
+        stream = StringIO()
+        dt.display_variables_with_extreme_jacobians(stream)
+        dt.display_constraints_with_extreme_jacobians(stream)
+        dt.display_extreme_jacobian_entries(stream)
+        dt.report_numerical_issues(stream)
+        output = stream.getvalue()
+        assert "x: 0.000E+00\n    y: 1.000E+08" in output
+        assert "c1: 0.000E+00\n    c2: 1.000E+08" in output
+        assert "c2, y: 1.000E+08" in output
+        assert "Jacobian Condition Number: Undefined (Exactly Singular)" in output
+
+    @pytest.mark.component
     def test_display_variables_with_extreme_jacobians(self):
         model = ConcreteModel()
         model.v1 = Var(initialize=1e-8)
@@ -503,7 +523,7 @@ Dulmage-Mendelsohn Over-Constrained Set
         dt.display_variables_with_extreme_jacobians(stream)
 
         expected = """====================================================================================
-The following variable(s) correspond to Jacobian columns with extreme norms(<1.0E-04 or>1.0E+04):
+The following variable(s) correspond to Jacobian columns with extreme norms (<1.0E-04 or >1.0E+04):
 
     v2: 1.000E+10
     v1: 1.000E+08
@@ -521,7 +541,7 @@ The following variable(s) correspond to Jacobian columns with extreme norms(<1.0
         dt.display_variables_with_extreme_jacobians(stream)
 
         expected = """====================================================================================
-The following variable(s) correspond to Jacobian columns with extreme norms(<1.0E-04 or>1.0E+04):
+The following variable(s) correspond to Jacobian columns with extreme norms (<1.0E-04 or >1.0E+04):
 
     v2: 1.000E+10
     v1: 1.000E+08
@@ -546,7 +566,7 @@ The following variable(s) correspond to Jacobian columns with extreme norms(<1.0
         dt.display_constraints_with_extreme_jacobians(stream)
 
         expected = """====================================================================================
-The following constraint(s) correspond to Jacobian rows with extreme norms (<1.0E-04 or>1.0E+04):
+The following constraint(s) correspond to Jacobian rows with extreme norms (<1.0E-04 or >1.0E+04):
 
     c3: 1.000E+10
 
@@ -562,7 +582,7 @@ The following constraint(s) correspond to Jacobian rows with extreme norms (<1.0
         dt.display_constraints_with_extreme_jacobians(stream)
 
         expected = """====================================================================================
-The following constraint(s) correspond to Jacobian rows with extreme norms (<1.0E-04 or>1.0E+04):
+The following constraint(s) correspond to Jacobian rows with extreme norms (<1.0E-04 or >1.0E+04):
 
 
 ====================================================================================
@@ -587,7 +607,7 @@ The following constraint(s) correspond to Jacobian rows with extreme norms (<1.0
 
         expected = """====================================================================================
 The following constraint(s) and variable(s) are associated with extreme Jacobian
-entries (<1.0E-04 or>1.0E+04):
+entries (<1.0E-04 or >1.0E+04):
 
     c3, v2: 1.000E+10
     c2, v3: 1.000E-08
@@ -607,7 +627,7 @@ entries (<1.0E-04 or>1.0E+04):
 
         expected = """====================================================================================
 The following constraint(s) and variable(s) are associated with extreme Jacobian
-entries (<1.0E-04 or>1.0E+04):
+entries (<1.0E-04 or >1.0E+04):
 
     c3, v3: 1.000E-14
     c2, v3: 1.000E-08

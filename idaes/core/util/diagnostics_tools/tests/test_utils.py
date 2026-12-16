@@ -548,3 +548,16 @@ class TestCheckParallelJacobian:
         m.c = Constraint(expr=m.x + m.x * m.y == 1)
 
         assert check_parallel_jacobian(m, direction="column") == []
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("direction", ["row", "column"])
+    def test_explicit_zero_vectors(self, direction):
+        m = ConcreteModel()
+        m.x = Var(initialize=1)
+        m.y = Var(initialize=1)
+        m.c1 = Constraint(expr=m.x**2 == 0)
+        m.c2 = Constraint(expr=m.y**2 == 0)
+
+        jac, nlp = get_jacobian(m)
+        jac.data[:] = 0  # Retain the explicit zeros in sparse storage.
+        assert check_parallel_jacobian(m, direction=direction, jac=jac, nlp=nlp) == []

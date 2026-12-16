@@ -247,6 +247,12 @@ CONFIG.declare(
 )
 
 
+def _jacobian_sort_key(item):
+    """Rank magnitudes by logarithmic distance from one, with zeros first."""
+    magnitude = abs(item[0])
+    return abs(log(magnitude)) if magnitude else float("inf")
+
+
 @document_kwargs_from_configdict(CONFIG)
 class DiagnosticsToolbox:
     """
@@ -810,13 +816,13 @@ class DiagnosticsToolbox:
             large=self.config.jacobian_large_value_caution,
             small=self.config.jacobian_small_value_caution,
         )
-        xjc.sort(key=lambda i: abs(log(i[0])), reverse=True)
+        xjc.sort(key=_jacobian_sort_key, reverse=True)
 
         write_report_section(
             stream=stream,
             lines_list=[f"{i[1].name}: {i[0]:.3E}" for i in xjc],
-            title=f"The following variable(s) correspond to Jacobian columns with extreme norms"
-            f"(<{self.config.jacobian_small_value_caution:.1E} or"
+            title=f"The following variable(s) correspond to Jacobian columns with extreme norms "
+            f"(<{self.config.jacobian_small_value_caution:.1E} or "
             f">{self.config.jacobian_large_value_caution:.1E}):",
             header="=",
             footer="=",
@@ -849,13 +855,13 @@ class DiagnosticsToolbox:
             large=self.config.jacobian_large_value_caution,
             small=self.config.jacobian_small_value_caution,
         )
-        xjr.sort(key=lambda i: abs(log(i[0])), reverse=True)
+        xjr.sort(key=_jacobian_sort_key, reverse=True)
 
         write_report_section(
             stream=stream,
             lines_list=[f"{i[1].name}: {i[0]:.3E}" for i in xjr],
             title="The following constraint(s) correspond to Jacobian rows with extreme norms "
-            f"(<{self.config.jacobian_small_value_caution:.1E} or"
+            f"(<{self.config.jacobian_small_value_caution:.1E} or "
             f">{self.config.jacobian_large_value_caution:.1E}):",
             header="=",
             footer="=",
@@ -889,13 +895,13 @@ class DiagnosticsToolbox:
             small=self.config.jacobian_small_value_caution,
             zero=0,
         )
-        xje.sort(key=lambda i: abs(log(i[0])), reverse=True)
+        xje.sort(key=_jacobian_sort_key, reverse=True)
 
         write_report_section(
             stream=stream,
             lines_list=[f"{i[1].name}, {i[2].name}: {i[0]:.3E}" for i in xje],
             title="The following constraint(s) and variable(s) are associated with extreme "
-            f"Jacobian\nentries (<{self.config.jacobian_small_value_caution:.1E} or"
+            f"Jacobian\nentries (<{self.config.jacobian_small_value_caution:.1E} or "
             f">{self.config.jacobian_large_value_caution:.1E}):",
             header="=",
             footer="=",
