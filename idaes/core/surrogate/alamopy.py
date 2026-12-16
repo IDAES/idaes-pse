@@ -30,6 +30,7 @@ from pyomo.common.tee import TeeStream
 from pyomo.common.fileutils import Executable
 from pyomo.common.tempfiles import TempfileManager
 
+from idaes.core.surrogate.base.safe_eval import evaluate_expression, parse_expression
 from idaes.core.surrogate.base.surrogate_base import SurrogateTrainer, SurrogateBase
 from idaes.core.util.exceptions import ConfigurationError
 import idaes.logger as idaeslog
@@ -1206,7 +1207,7 @@ class AlamoSurrogate(SurrogateBase):
     ):
         super().__init__(input_labels, output_labels, input_bounds)
         self._surrogate_expressions = surrogate_expressions
-        self._fcn = None
+        self._parsed_rhs = None
 
     def evaluate_surrogate(self, inputs):
         """
@@ -1223,30 +1224,37 @@ class AlamoSurrogate(SurrogateBase):
               Returns a dataframe of the output values evaluated at the provided inputs.
               The index of the output dataframe should match the index of the provided inputs.
         """
-        # Create a set of lambda functions for evaluating the surrogate.
-        if self._fcn is None:
-            fcn = dict()
-            for o in self._output_labels:
-                # We need to evaluate the string returned by ALAMO
-                # pylint: disable=W0123
-                fcn[o] = eval(
-                    f"lambda {', '.join(self._input_labels)}: "
-                    f"{self._surrogate_expressions[o].split('==')[1]}",
-                    GLOBAL_FUNCS,
-                )
-            self._fcn = fcn
+        if self._parsed_rhs is None:
+            self._parsed_rhs = {
+                o: parse_expression(self._expression(o, rhs_only=True))
+                for o in self._output_labels
+            }
 
         # Use numpy to do the calculations as it is faster
         inputdata = inputs[self._input_labels].to_numpy()
         outputs = np.zeros(shape=(inputs.shape[0], len(self._output_labels)))
 
         for i in range(inputdata.shape[0]):
+            variables = dict(zip(self._input_labels, inputdata[i, :]))
             for o, o_name in enumerate(self._output_labels):
-                outputs[i, o] = value(self._fcn[o_name](*inputdata[i, :]))
+                outputs[i, o] = value(
+                    evaluate_expression(
+                        self._parsed_rhs[o_name], variables, GLOBAL_FUNCS
+                    )
+                )
 
         return pd.DataFrame(
             data=outputs, index=inputs.index, columns=self._output_labels
         )
+
+    def _expression(self, output, *, rhs_only):
+        equation = self._surrogate_expressions[output]
+        if not isinstance(equation, str) or equation.count("==") != 1:
+            raise ValueError("Expected an ALAMO equation with one equality")
+        lhs, rhs = equation.split("==")
+        if lhs.strip() != output or not rhs.strip():
+            raise ValueError(f"Expected an ALAMO equation for {output}")
+        return rhs if rhs_only else equation
 
     def populate_block(self, block, additional_options=None):
         """
@@ -1278,19 +1286,22 @@ class AlamoSurrogate(SurrogateBase):
             def alamo_rule(b, o):
                 lvars = block.input_vars_as_dict()
                 lvars.update(block.output_vars_as_dict())
-                # We need to evaluate the string returned by ALAMO
-                # pylint: disable=W0123
-                return eval(self._surrogate_expressions[o], GLOBAL_FUNCS, lvars)
+                return evaluate_expression(
+                    parse_expression(self._expression(o, rhs_only=False)),
+                    lvars,
+                    GLOBAL_FUNCS,
+                    allow_equality=True,
+                )
 
             block.alamo_constraint = Constraint(output_set, rule=alamo_rule)
         else:
 
             def alamo_rule(b, o):
                 lvars = block.input_vars_as_dict()
-                # We need to evaluate the string returned by ALAMO
-                # pylint: disable=W0123
-                return eval(
-                    self._surrogate_expressions[o].split("==")[1], GLOBAL_FUNCS, lvars
+                return evaluate_expression(
+                    parse_expression(self._expression(o, rhs_only=True)),
+                    lvars,
+                    GLOBAL_FUNCS,
                 )
 
             block.alamo_expression = Expression(output_set, rule=alamo_rule)

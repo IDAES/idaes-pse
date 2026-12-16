@@ -21,6 +21,27 @@ from idaes.core.surrogate.sampling.scaling import OffsetScaler
 
 class TestScaling:
     @pytest.mark.unit
+    def test_zero_factors(self):
+        with pytest.raises(ValueError, match=r"zero factors for columns \['A', 'C'\]"):
+            OffsetScaler(
+                ["A", "B", "C"],
+                pd.Series(dict(A=1, B=2, C=3)),
+                pd.Series(dict(A=0, B=1, C=0)),
+            )
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "factory",
+        [OffsetScaler.create_normalizing_scaler, OffsetScaler.create_from_mean_std],
+    )
+    def test_constant_column(self, factory):
+        df = pd.DataFrame({"varying": [1, 2, 3], "constant": [4, 4, 4]})
+        with pytest.raises(
+            ValueError, match=r"zero factors for columns \['constant'\]"
+        ):
+            factory(df)
+
+    @pytest.mark.unit
     def test_OffsetScaler(self):
         df = pd.DataFrame(
             {"A": [1.0, 2.0, 3.0, 4.0, 5.0], "B": [2.0, 5.0, 6.0, 10.0, 12.0]}

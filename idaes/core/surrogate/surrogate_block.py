@@ -113,10 +113,14 @@ class SurrogateBlockData(BlockData):
             for k, bnd in input_bounds.items():
                 v = input_vars_as_dict[k]
                 lb = bnd[0]
-                if v.lb is not None:
+                if lb is None:
+                    lb = v.lb
+                elif v.lb is not None:
                     lb = max(lb, v.lb)
                 ub = bnd[1]
-                if v.ub is not None:
+                if ub is None:
+                    ub = v.ub
+                elif v.ub is not None:
                     ub = min(ub, v.ub)
                 _log.debug(f"Setting bound of {v} to ({lb}, {ub}).")
                 v.setlb(lb)

@@ -33,6 +33,7 @@ import pandas as pd
 import pyomo.core as pc
 from pyomo.environ import Constraint, sin, cos, log, exp, Set, Param
 from pyomo.common.config import ConfigValue, In, Bool, PositiveInt, PositiveFloat
+from idaes.core.surrogate.base.safe_eval import evaluate_expression, parse_expression
 from idaes.core.surrogate.base.surrogate_base import SurrogateTrainer, SurrogateBase
 from idaes.core.surrogate.pysmo import (
     polynomial_regression as pr,
@@ -309,21 +310,18 @@ class PysmoPolyTrainer(PysmoTrainer):
         if self.config.extra_features is not None:
             # create additional terms
             try:
-                add_terms = self.config.extra_features
-                for j in model.regression_data_columns:
-                    add_terms = [
-                        add_terms[k].replace(j, "variable_headers['" + str(j) + "']")
-                        for k in range(0, len(add_terms))
-                    ]
-                # pylint: disable=W0123
                 model.set_additional_terms(
                     [
-                        eval(m, GLOBAL_FUNCS, {"variable_headers": variable_headers})
-                        for m in add_terms
+                        evaluate_expression(
+                            parse_expression(term), variable_headers, GLOBAL_FUNCS
+                        )
+                        for term in self.config.extra_features
                     ]
                 )
-            except:
-                raise ValueError("Additional features could not be constructed.")
+            except (ValueError, TypeError, ArithmeticError) as err:
+                raise ValueError(
+                    "Additional features could not be constructed."
+                ) from err
         return model
 
     def _get_metrics(self, model):
@@ -791,11 +789,11 @@ class TrainedSurrogateDecoder(TSEBase):
         model.extra_terms_feature_vector = list(
             model.feature_list[i] for i in model.regression_data_columns
         )
-        # Re-create function objects from additional terms
-        list_terms = cls._poly_decode_vars(attr["additional_term_expressions"], p)
-        # pylint: disable=W0123
         model.additional_term_expressions = [
-            eval(m, GLOBAL_FUNCS, {"p": p}) for m in list_terms
+            evaluate_expression(
+                parse_expression(term), {"IndexedParam": p}, GLOBAL_FUNCS
+            )
+            for term in attr["additional_term_expressions"]
         ]
 
         # Remove all attributes created by default
@@ -805,20 +803,6 @@ class TrainedSurrogateDecoder(TSEBase):
 
         # Done: return new model
         return model
-
-    @staticmethod
-    def _poly_decode_vars(xyz, p):
-        """Decode the variables in a polynomial expression."""
-        list_idx_vars = [p._data[i].local_name for i in p._data.keys()]
-        list_vars = ['p["' + str(i) + '"]' for i in p.keys()]
-        pyomo_vars_expr = xyz
-        for i in range(0, len(list_idx_vars)):
-            pyomo_vars_expr = [
-                var_name.replace(list_idx_vars[i], list_vars[i])
-                for var_name in pyomo_vars_expr
-            ]
-        #  return [eval(r, {}, {"p":p}) for r in pyomo_vars_expr]
-        return pyomo_vars_expr
 
     @classmethod
     def _decode_rbf_model(cls, type_, attr, mapping):

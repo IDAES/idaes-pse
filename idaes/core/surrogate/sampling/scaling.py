@@ -82,6 +82,13 @@ class OffsetScaler(object):
                 " does not match expected_columns. Please make sure these labels match."
             )
 
+        zero_factors = factor_series == 0
+        if zero_factors.any():
+            columns = list(factor_series.index[zero_factors])
+            raise ValueError(
+                f"OffsetScaler received zero factors for columns {columns}."
+            )
+
     def _verify_columns_match(self, dataframe):
         if self._expected_columns != list(dataframe.columns):
             raise ValueError(
