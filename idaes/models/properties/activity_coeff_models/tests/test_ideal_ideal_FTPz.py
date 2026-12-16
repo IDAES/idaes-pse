@@ -19,7 +19,7 @@ Author: Jaffer Ghouse
 """
 
 import pytest
-from pyomo.environ import check_optimal_termination, ConcreteModel, value
+from pyomo.environ import check_optimal_termination, ConcreteModel, Reals, value
 from pyomo.util.check_units import assert_units_consistent
 
 from idaes.core import FlowsheetBlock
@@ -75,6 +75,16 @@ class TestFTPz_LV_inlet:
         assert hasattr(model.fs.state_block_ideal_vl[0], "eq_phase_equilibrium")
         assert not hasattr(model.fs.state_block_ideal_vl[0], "eq_activity_coeff")
         assert not hasattr(model.fs.state_block_ideal_vl[0], "eq_mol_frac_out")
+
+    @pytest.mark.unit
+    def test_state_bounds(self, model):
+        state = model.fs.state_block_ideal_vl[0]
+        for var in (state.flow_mol, state.pressure, state.temperature):
+            assert var.domain is Reals
+            assert var.lb == 0
+            var.setlb(-1)
+            assert var.lb == -1
+            var.setlb(0)
 
     @pytest.mark.unit
     def test_dof(self, model):
