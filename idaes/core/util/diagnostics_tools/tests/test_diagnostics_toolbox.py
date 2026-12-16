@@ -1020,7 +1020,8 @@ The following constraints have no free variables:
     def test_collect_structural_cautions(self, model):
         dt = DiagnosticsToolbox(model=model.b)
 
-        cautions = dt._collect_structural_cautions()
+        cautions, next_steps = dt._collect_structural_cautions()
+        assert next_steps == []
 
         assert len(cautions) == 2
         assert "Caution: 1 variable fixed to 0" in cautions

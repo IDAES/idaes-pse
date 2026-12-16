@@ -226,7 +226,7 @@ CONFIG.declare(
     ConfigValue(
         default=True,
         domain=bool,
-        description="If False, warnings will not be generated for things like log(x) with x >= 0",
+        description="If False, cautions will not be generated for things like log(x) with x >= 0",
     ),
 )
 CONFIG.declare(
@@ -1227,14 +1227,11 @@ class DiagnosticsToolbox:
             footer="=",
         )
 
-    def _collect_structural_warnings(
-        self, ignore_evaluation_errors=False, ignore_unit_consistency=False
-    ):
+    def _collect_structural_warnings(self, ignore_unit_consistency=False):
         """
         Runs checks for structural warnings and returns two lists.
 
         Args:
-            ignore_evaluation_errors - ignore potential evaluation error warnings
             ignore_unit_consistency - ignore unit consistency warnings
 
         Returns:
@@ -1279,24 +1276,18 @@ class DiagnosticsToolbox:
         if any(len(x) > 0 for x in [oc_var, oc_con]):
             next_steps.append(self.display_overconstrained_set.__name__ + "()")
 
-        if not ignore_evaluation_errors:
-            eval_warnings = self._collect_potential_eval_errors()
-            if len(eval_warnings) > 0:
-                warnings.append(
-                    f"WARNING: Found {len(eval_warnings)} potential evaluation errors."
-                )
-                next_steps.append(
-                    self.display_potential_evaluation_errors.__name__ + "()"
-                )
-
         return warnings, next_steps
 
-    def _collect_structural_cautions(self):
+    def _collect_structural_cautions(self, ignore_evaluation_errors=False):
         """
-        Runs checks for structural cautions and returns a list.
+        Runs checks for structural cautions and returns two lists.
+
+        Args:
+            ignore_evaluation_errors - ignore potential evaluation errors
 
         Returns:
             cautions - list of caution messages from structural analysis
+            next_steps - list of suggested next steps to investigate cautions
 
         """
         # Collect cautions
@@ -1321,7 +1312,19 @@ class DiagnosticsToolbox:
                 f"unused {vstring} ({unused_vars_fixed} fixed)"
             )
 
-        return cautions
+        next_steps = []
+        if not ignore_evaluation_errors:
+            count = len(self._collect_potential_eval_errors())
+            if count:
+                errors = "error" if count == 1 else "errors"
+                cautions.append(
+                    f"Caution: Found {count} potential evaluation {errors}."
+                )
+                next_steps.append(
+                    self.display_potential_evaluation_errors.__name__ + "()"
+                )
+
+        return cautions, next_steps
 
     def _collect_numerical_warnings(
         self, jac=None, nlp=None, ignore_parallel_components=False
@@ -1595,7 +1598,8 @@ class DiagnosticsToolbox:
         if any are found.
 
         Args:
-            ignore_evaluation_errors - ignore potential evaluation error warnings
+            ignore_evaluation_errors - retained for compatibility. Potential
+                evaluation errors are cautions and never trigger this assertion.
             ignore_unit_consistency - ignore unit consistency warnings
 
         Raises:
@@ -1603,7 +1607,6 @@ class DiagnosticsToolbox:
 
         """
         warnings, _ = self._collect_structural_warnings(
-            ignore_evaluation_errors=ignore_evaluation_errors,
             ignore_unit_consistency=ignore_unit_consistency,
         )
         if len(warnings) > 0:
@@ -1627,7 +1630,7 @@ class DiagnosticsToolbox:
         if len(warnings) > 0:
             raise AssertionError(f"Numerical issues found ({len(warnings)}).")
 
-    def report_structural_issues(self, stream=None):
+    def report_structural_issues(self, stream=None, ignore_evaluation_errors=False):
         """
         Generates a summary report of any structural issues identified in the model provided
         and suggests next steps for debugging the model.
@@ -1638,6 +1641,7 @@ class DiagnosticsToolbox:
 
         Args:
             stream: I/O object to write report to (default = stdout)
+            ignore_evaluation_errors: omit potential evaluation errors and their suggested next step
 
         Returns:
             None
@@ -1646,7 +1650,6 @@ class DiagnosticsToolbox:
         if stream is None:
             stream = sys.stdout
 
-        # Potential evaluation errors
         # TODO: High Index?
         if len(greybox_block_set(self._model)) != 0:
             raise NotImplementedError(
@@ -1655,7 +1658,10 @@ class DiagnosticsToolbox:
         stats = collect_model_statistics(self._model)
 
         warnings, next_steps = self._collect_structural_warnings()
-        cautions = self._collect_structural_cautions()
+        cautions, caution_steps = self._collect_structural_cautions(
+            ignore_evaluation_errors=ignore_evaluation_errors
+        )
+        next_steps.extend(caution_steps)
 
         write_report_section(
             stream=stream, lines_list=stats, title="Model Statistics", header="="
@@ -1741,25 +1747,25 @@ class DiagnosticsToolbox:
         )
 
     def _collect_potential_eval_errors(self) -> List[str]:
-        warnings = list()
+        cautions = list()
         for con in self.model.component_data_objects(
             Constraint, active=True, descend_into=True
         ):
             walker = _EvalErrorWalker(self.config)
-            con_warnings = walker.walk_expression(con.body)
-            for msg in con_warnings:
+            con_cautions = walker.walk_expression(con.body)
+            for msg in con_cautions:
                 msg = f"{con.name}: " + msg
-                warnings.append(msg)
+                cautions.append(msg)
         for obj in self.model.component_data_objects(
             Objective, active=True, descend_into=True
         ):
             walker = _EvalErrorWalker(self.config)
-            obj_warnings = walker.walk_expression(obj.expr)
-            for msg in obj_warnings:
+            obj_cautions = walker.walk_expression(obj.expr)
+            for msg in obj_cautions:
                 msg = f"{obj.name}: " + msg
-                warnings.append(msg)
+                cautions.append(msg)
 
-        return warnings
+        return cautions
 
     def display_potential_evaluation_errors(self, stream=None):
         """
@@ -1775,12 +1781,12 @@ class DiagnosticsToolbox:
         if stream is None:
             stream = sys.stdout
 
-        warnings = self._collect_potential_eval_errors()
+        cautions = self._collect_potential_eval_errors()
         write_report_section(
             stream=stream,
-            lines_list=warnings,
-            title=f"{len(warnings)} WARNINGS",
-            line_if_empty="No warnings found!",
+            lines_list=cautions,
+            title=f"{len(cautions)} Cautions",
+            line_if_empty="No cautions found!",
             header="=",
             footer="=",
         )
