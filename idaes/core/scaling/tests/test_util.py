@@ -17,6 +17,7 @@ Author: Andrew Lee, Douglas Allan
 """
 
 from io import StringIO
+from unittest.mock import patch
 import os
 import pytest
 import re
@@ -27,6 +28,8 @@ from pyomo.environ import (
     ConcreteModel,
     Constraint,
     Expression,
+    Objective,
+    Reference,
     Set,
     Suffix,
     TransformationFactory,
@@ -64,8 +67,15 @@ from idaes.core.scaling.util import (
     unscaled_constraints_generator,
 )
 from idaes.core.solvers.tests.test_petsc import dae_with_non_time_indexed_constraint
-from idaes.core.util.model_statistics import number_activated_objectives
+from idaes.core.util.misc import add_object_reference
+from idaes.core.util.model_statistics import (
+    number_activated_objectives,
+    number_total_objectives,
+)
+import idaes.core.scaling.util as scaling_util
+import idaes.core.util.scaling as legacy_scaling
 from idaes.core.util.scaling import get_constraint_transform_applied_scaling_factor
+from idaes.core.util.testing import PhysicalParameterTestBlock
 import idaes.logger as idaeslog
 
 currdir = this_file_dir()
@@ -715,6 +725,13 @@ class TestSuffixToFromDict:
             match="Model does not have a subblock named foo.",
         ):
             _set_block_suffixes_from_dict(m, sdict, verify_names=True)
+
+    @pytest.mark.unit
+    def test_scaling_factors_to_dict_invalid_component(self, scaled_model):
+        with pytest.raises(
+            TypeError, match=re.escape("v is not an instance of a Block or Suffix.")
+        ):
+            scaling_factors_to_dict(scaled_model.v)
 
     @pytest.mark.unit
     def test_scaling_factors_to_dict_suffix(self, scaled_model):
@@ -1487,7 +1504,7 @@ class TestSuffixToFromDict:
         }
 
         with pytest.raises(
-            TypeError, match=re.escape("v is not an instance of a Block of Suffix.")
+            TypeError, match=re.escape("v is not an instance of a Block or Suffix.")
         ):
             scaling_factors_from_dict(
                 scaled_model.v, sdict, overwrite=True, verify_names=True
@@ -2032,6 +2049,68 @@ class TestSetScalingFactor:
         assert m.v not in m.scaling_factor
 
 
+class TestScalingFactorReferences:
+    @pytest.fixture
+    def model(self):
+        m = ConcreteModel()
+        m.source = Block()
+        m.source.x = Var()
+        m.source.y = Var([1, 2])
+        m.target = Block()
+        return m
+
+    @pytest.mark.unit
+    def test_scalar_reference(self, model):
+        source, target = model.source, model.target
+        target.x = Reference(source.x)
+
+        with pytest.raises(TypeError, match="Component target.x is indexed"):
+            set_scaling_factor(target.x, 3)
+        with pytest.raises(TypeError, match="Component target.x is indexed"):
+            get_scaling_factor(target.x)
+        assert get_scaling_factor(source.x) is None
+
+        set_scaling_factor(target.x[None], 3)
+        assert get_scaling_factor(source.x) == 3
+        set_scaling_factor(source.x, 5, overwrite=True)
+        assert get_scaling_factor(target.x[None]) == 5
+        assert not hasattr(target, "scaling_factor")
+
+    @pytest.mark.unit
+    def test_scalar_object_reference(self, model):
+        source, target = model.source, model.target
+        add_object_reference(target, "x", source.x)
+
+        set_scaling_factor(target.x, 3)
+        assert get_scaling_factor(source.x) == 3
+        set_scaling_factor(source.x, 5, overwrite=True)
+        assert get_scaling_factor(target.x) == 5
+        assert not hasattr(target, "scaling_factor")
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("use_pyomo_reference", [True, False])
+    def test_indexed_reference(self, model, use_pyomo_reference):
+        source, target = model.source, model.target
+        if use_pyomo_reference:
+            target.y = Reference(source.y)
+        else:
+            add_object_reference(target, "y", source.y)
+
+        with pytest.raises(TypeError, match="is indexed"):
+            set_scaling_factor(target.y, 3)
+        with pytest.raises(TypeError, match="is indexed"):
+            get_scaling_factor(target.y)
+
+        for i, var in target.y.items():
+            set_scaling_factor(var, 3 * i)
+        for i, var in source.y.items():
+            assert get_scaling_factor(var) == 3 * i
+            set_scaling_factor(var, 5 * i, overwrite=True)
+        for i, var in target.y.items():
+            assert get_scaling_factor(var) == 5 * i
+        assert not hasattr(target, "scaling_factor")
+
+
 class TestDelScalingFactor:
     @pytest.mark.unit
     def test_del_scaling_factor(self):
@@ -2328,6 +2407,43 @@ b[4].e2[4]    None
         assert stream.getvalue() == expected
 
     @pytest.mark.unit
+    def test_report_scaling_factors_block_data(self, model):
+        stream = StringIO()
+        report_scaling_factors(model.b[1], stream=stream)
+
+        assert stream.getvalue() == """Scaling Factors for block b[1]
+
+Variable    Scaling Factor    Value        Scaled Value
+b[1].v2     1.000E+01         4.200E+01    4.200E+02
+
+Constraint    Scaling Factor
+b[1].c2       8.900E+01
+
+Expression    Scaling Hint
+b[1].e2[1]    None
+b[1].e2[2]    5.000E-01
+b[1].e2[3]    None
+b[1].e2[4]    2.500E-01
+"""
+
+    @pytest.mark.unit
+    def test_report_scaling_factors_state_block_data(self):
+        m = ConcreteModel()
+        m.params = PhysicalParameterTestBlock()
+        m.state = m.params.build_state_block([1, 2])
+        set_scaling_factor(m.state[1].flow_vol, 0.5)
+
+        stream = StringIO()
+        report_scaling_factors(m.state[1], stream=stream)
+
+        report = stream.getvalue()
+        assert report.startswith("Scaling Factors for block state[1]\n")
+        assert "state[1].flow_vol 5.000E-01 2.000E+01 1.000E+01" in " ".join(
+            report.split()
+        )
+        assert "state[2]" not in report
+
+    @pytest.mark.unit
     def test_report_scaling_factors_not_block(self, model):
         stream = StringIO()
 
@@ -2400,6 +2516,26 @@ def test_find_unscaled_vars_and_constraints():
         assert foo == bar
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("module", [scaling_util, legacy_scaling])
+@pytest.mark.parametrize("failure", ["unavailable", "construction", "evaluation"])
+def test_jacobian_failure_removes_dummy_objective(module, failure):
+    m = ConcreteModel()
+    with patch.object(
+        AmplInterface, "available", return_value=failure != "unavailable"
+    ), patch.object(module, "PyomoNLP") as nlp:
+        if failure == "construction":
+            nlp.side_effect = RuntimeError("construction")
+        elif failure == "evaluation":
+            nlp.return_value.evaluate_jacobian.side_effect = RuntimeError("evaluation")
+
+        message = "Pynumero not available" if failure == "unavailable" else failure
+        with pytest.raises(RuntimeError, match=message):
+            module.get_jacobian(m)
+
+    assert number_total_objectives(m) == 0
+
+
 # Tests based on John Eslick's originals for the old scaling tools
 @pytest.mark.skipif(
     not AmplInterface.available(), reason="pynumero_ASL is not available"
@@ -2415,6 +2551,19 @@ class TestJacobianMethods:
         m.c2 = Constraint(expr=0 == 3 * x + 4 * y + 2 * z)
         m.c3 = Constraint(expr=0 <= z**3)
         return m
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("module", [scaling_util, legacy_scaling])
+    def test_equality_jacobian_preserves_objective(self, model, module):
+        model.obj = Objective(expr=model.x)
+        obj = model.obj
+
+        jac, nlp = module.get_jacobian(model, equality_constraints_only=True)
+
+        assert jac.shape == (2, 3)
+        assert nlp.clist == [model.c1, model.c2]
+        assert model.obj is obj
+        assert number_total_objectives(model) == 1
 
     @pytest.mark.unit
     def test_jacobian(self, model):

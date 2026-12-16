@@ -25,6 +25,7 @@ from pyomo.environ import (
     ConcreteModel,
     Constraint,
     Expression,
+    log,
     Set,
     Suffix,
     units,
@@ -1420,6 +1421,23 @@ class TestCustomScalerBase:
             ),
         ):
             sb.scale_constraint_by_nominal_value(model.ideal_gas, scheme="foo")
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "func, expected", [(lambda x: x**2, 5e-7), (lambda x: log(x - 1), 0.999)]
+    )
+    def test_nonlinear_nominal_derivative(self, func, expected):
+        m = ConcreteModel()
+        m.x = Var(initialize=3)
+        m.c = Constraint(expr=func(m.x) == 1)
+        scaler = CustomScalerBase()
+        scaler.set_variable_scaling_factor(m.x, 1e-3)
+
+        scaler.scale_constraint_by_nominal_derivative_norm(m.c)
+
+        # At x_nom = 1000 the scaled derivative is 1000 * func'(1000).
+        assert m.scaling_factor[m.c] == pytest.approx(expected)
+        assert m.x.value == 3
 
     @pytest.mark.unit
     def test_scale_constraint_by_nominal_derivative_1norm(self, model):

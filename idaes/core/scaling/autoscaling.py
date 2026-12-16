@@ -20,6 +20,7 @@ import scipy as sp
 
 from pyomo.environ import (
     Block,
+    ComponentMap,
     Constraint,
     value,
     Var,
@@ -29,8 +30,7 @@ from pyomo.core.base.constraint import ConstraintData
 from pyomo.core.base.var import VarData
 
 from idaes.core.scaling.scaling_base import ScalerBase
-from idaes.core.scaling.util import get_scaling_factor
-from idaes.core.util.scaling import get_jacobian
+from idaes.core.scaling.util import get_jacobian, get_scaling_factor
 
 
 class AutoScaler(ScalerBase):
@@ -197,10 +197,11 @@ class AutoScaler(ScalerBase):
     def _con_by_norm(self, blk, con_list=None, norm=2):
         # Get scaled Jacobian - we want to consider any existing scaling
         # We will account for existing scaling factors later and update them
-        jac, nlp = get_jacobian(blk, scaled=True)
+        jac, nlp = get_jacobian(blk, include_scaling_factors=True)
 
+        con_to_idx = ComponentMap((c, i) for i, c in enumerate(nlp.clist))
         if con_list is None:
-            con_list = nlp.get_pyomo_equality_constraints()
+            con_list = nlp.clist
 
         # Use scipy to get all the norms
         # Should be more efficient that iterating in Python
@@ -214,7 +215,10 @@ class AutoScaler(ScalerBase):
 
         # Iterate over constraints of interest and apply scaling factors
         for c in con_list:
-            c_idx = nlp.get_pyomo_equality_constraints().index(c)
+            if c not in con_to_idx:
+                # Inactive constraints have no Jacobian row.
+                continue
+            c_idx = con_to_idx[c]
 
             # Get any existing scaling factor for this constraint
             sf_old = get_scaling_factor(c)

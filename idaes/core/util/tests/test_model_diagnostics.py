@@ -14,11 +14,73 @@
 """
 Tests for backward compatibility of model_diagnostics module.
 
-This module tests the deprecated imports that have been relocated to the
-diagnostics_tools subpackage to ensure backward compatibility is maintained.
+This module tests the deprecated imports from model_diagnostics to ensure backward compatibility is maintained.
 """
 
+from importlib import import_module
+
 import pytest
+
+from idaes.core.util import model_diagnostics
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "module, name",
+    [
+        ("idaes.core.solvers.get_solver", "get_solver"),
+        ("idaes.core.util.misc", "compact_expression_to_string"),
+        ("idaes.core.util.model_statistics", "activated_blocks_set"),
+        ("idaes.core.util.model_statistics", "deactivated_blocks_set"),
+        ("idaes.core.util.model_statistics", "activated_equalities_set"),
+        ("idaes.core.util.model_statistics", "deactivated_equalities_set"),
+        ("idaes.core.util.model_statistics", "activated_inequalities_set"),
+        ("idaes.core.util.model_statistics", "deactivated_inequalities_set"),
+        ("idaes.core.util.model_statistics", "activated_objectives_set"),
+        ("idaes.core.util.model_statistics", "deactivated_objectives_set"),
+        ("idaes.core.util.model_statistics", "variables_in_activated_constraints_set"),
+        (
+            "idaes.core.util.model_statistics",
+            "variables_not_in_activated_constraints_set",
+        ),
+        (
+            "idaes.core.util.model_statistics",
+            "variables_with_none_value_in_activated_equalities_set",
+        ),
+        ("idaes.core.util.model_statistics", "number_activated_greybox_equalities"),
+        ("idaes.core.util.model_statistics", "number_deactivated_greybox_equalities"),
+        ("idaes.core.util.model_statistics", "activated_greybox_block_set"),
+        ("idaes.core.util.model_statistics", "deactivated_greybox_block_set"),
+        ("idaes.core.util.model_statistics", "greybox_block_set"),
+        ("idaes.core.util.model_statistics", "unfixed_greybox_variables"),
+        ("idaes.core.util.model_statistics", "greybox_variables"),
+        ("idaes.core.util.model_statistics", "degrees_of_freedom"),
+        ("idaes.core.util.model_statistics", "large_residuals_set"),
+        ("idaes.core.util.model_statistics", "variables_near_bounds_set"),
+        ("idaes.core.scaling.util", "get_jacobian"),
+        ("idaes.core.scaling.util", "get_scaling_factor"),
+        ("idaes.core.scaling.util", "jacobian_cond"),
+        ("idaes.core.util.parameter_sweep", "SequentialSweepRunner"),
+        ("idaes.core.util.parameter_sweep", "ParameterSweepBase"),
+        ("idaes.core.util.parameter_sweep", "is_psweepspec"),
+        ("idaes.core.util.diagnostics_tools.writer_utils", "MAX_STR_LENGTH"),
+        ("idaes.core.util.diagnostics_tools.writer_utils", "TAB"),
+        ("idaes.core.util.diagnostics_tools.degeneracy_hunter", "YTOL"),
+        ("idaes.core.util.diagnostics_tools.degeneracy_hunter", "MMULT"),
+    ],
+)
+def test_relocated_idaes_attribute(module, name, caplog, monkeypatch):
+    """Legacy imports warn and resolve to the original IDAES object."""
+    expected = getattr(import_module(module), name)
+    # Pyomo caches relocated attributes after the first access.
+    monkeypatch.delitem(vars(model_diagnostics), name, raising=False)
+    assert getattr(model_diagnostics, name) is expected
+    # Pyomo wraps long import paths across lines.
+    assert any(
+        message.startswith("DEPRECATED:")
+        and f"'{module}.{name}'" in "".join(message.split())
+        for message in caplog.messages
+    )
 
 
 @pytest.mark.unit

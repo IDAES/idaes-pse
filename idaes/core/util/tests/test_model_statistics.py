@@ -33,6 +33,8 @@ from pyomo.contrib.pynumero.interfaces.external_grey_box import (
     ExternalGreyBoxModel,
 )
 
+from idaes.core.initialization import InitializerBase, InitializationStatus
+from idaes.core.util.exceptions import InitializationError
 from idaes.core.util.model_statistics import *
 from idaes.core.util.model_statistics import _iter_indexed_block_data_objects
 from idaes.core.scaling.util import set_scaling_factor
@@ -1367,3 +1369,21 @@ def test_number_active_variables_in_deactivated_blocks(m):
 @pytest.mark.unit
 def test_report_statistics(m):
     report_statistics(m)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("initial", [0, float("nan"), float("inf")])
+def test_large_residuals_set_invalid_body(initial):
+    m = ConcreteModel()
+    m.x = Var(initialize=initial)
+    m.c = Constraint(expr=(1 / m.x if initial == 0 else m.x) == 1)
+
+    assert large_residuals_set(m) == ComponentSet([m.c])
+    residuals = large_residuals_set(m, return_residual_values=True)
+    assert residuals[m.c] == (float("inf") if initial == float("inf") else None)
+    assert m.c in large_residuals_set(m, tol=float("inf"))
+
+    initializer = InitializerBase()
+    with pytest.raises(InitializationError, match="unconverged equality constraints"):
+        initializer.postcheck(m)
+    assert initializer.summary[m]["status"] == InitializationStatus.Failed

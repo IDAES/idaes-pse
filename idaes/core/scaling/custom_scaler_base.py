@@ -19,7 +19,7 @@ Authors: Andrew Lee, Douglas Allan
 from __future__ import annotations  # For type hinting with unions using |
 from copy import copy
 
-from pyomo.environ import ComponentMap, units, value
+from pyomo.environ import ComponentMap, units
 from pyomo.core.base.units_container import UnitsError
 
 from pyomo.core.base.block import Block, BlockData
@@ -845,28 +845,16 @@ class CustomScalerBase(ScalerBase):
 
                 var_data.append((v, ov, sf))
 
-            # Get partial derivatives
-            pjac = []
-            for v in var_data:
-                # Iterate over all variable and set values
-                for w in var_data:
-                    if w is not v:
-                        # Set all other variables to their nominal magnitude
-                        # nominal_value = 1/ scaling_factor
-                        w[0].value = 1 / w[2]
-                    else:
-                        # Set derivative var to scaled value of 1
-                        # With perfect scaling, scaling_factor * value = 1
-                        w[0].value = 1
+            # Evaluate all partial derivatives at the same nominal point.
+            for var, _, sf in var_data:
+                var.value = 1 / sf
 
-                pjac.append(
-                    value(
-                        differentiate(
-                            expr=constraint.body, wrt=v[0], mode=Modes.reverse_symbolic
-                        )
-                        * (1 / v[2])  # Need to divide by scaling_factor
-                    )
-                )
+            derivs = differentiate(
+                expr=constraint.body,
+                wrt_list=[var for var, _, _ in var_data],
+                mode=Modes.reverse_numeric,
+            )
+            pjac = [d / sf for d, (_, _, sf) in zip(derivs, var_data)]
 
         finally:
             # Restore all values for clean up

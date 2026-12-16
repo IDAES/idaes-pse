@@ -18,6 +18,7 @@ IDAES models.
 
 __author__ = "Andrew Lee"
 
+import math
 import sys
 
 from pyomo.environ import Block, Constraint, Expression, Objective, Var, value
@@ -1623,7 +1624,8 @@ def large_residuals_set(block, tol=1e-5, return_residual_values=False):
         large_residual_set: A ComponentSet including all Constraint components
         with a residual greater than tol which appear in block (if
         return_residual_values is false) residual_values: dictionary with
-        constraint as key and residual (float) as value (if
+        constraint as key and scaled residual (None for undefined or NaN
+        bodies) as value (if
         return_residual_values is true)
     """
     large_residuals_set = ComponentSet()
@@ -1635,9 +1637,9 @@ def large_residuals_set(block, tol=1e-5, return_residual_values=False):
         sf = get_scaling_factor(c, default=1, warning=False)
         try:
             val = value(c.body)
-        except ValueError:
+        except (ValueError, ZeroDivisionError):
             val = None
-        if val is not None:
+        if val is not None and not math.isnan(val):
             if c.lb is None:
                 r = 0
             else:
@@ -1646,10 +1648,11 @@ def large_residuals_set(block, tol=1e-5, return_residual_values=False):
             if c.ub is not None:
                 r = max(r, val - c.ub)
 
-            if r * sf > tol:
+            r *= sf
+            if not math.isfinite(r) or r > tol:
                 large_residuals_set.add(c)
                 if return_residual_values:
-                    residual_values[c] = r * sf
+                    residual_values[c] = r
         else:
             large_residuals_set.add(c)
 

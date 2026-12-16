@@ -19,6 +19,7 @@ from pyomo.environ import (
     Block,
     check_optimal_termination,
     Constraint,
+    Var,
     value,
 )
 from pyomo.network import Arc
@@ -383,155 +384,171 @@ def initialize_by_time_element(fs, time, **kwargs):
     # of initial conditions.
     non_initial_time = [t for t in time]
     non_initial_time.remove(time.first())
-    deactivated = deactivate_model_at(fs, time, non_initial_time, outlvl=idaeslog.ERROR)
-
-    if not ignore_dof:
-        if degrees_of_freedom(fs) != 0:
-            msg = (
-                "Model has nonzero degrees of freedom at initial conditions."
-                " This was unexpected. Use keyword arg ignore_dof=True to skip"
-                " this check."
-            )
-            init_log.error(msg)
-            raise ValueError("Nonzero degrees of freedom.")
-
-    init_log.info(
-        "Model is inactive except at t=0. Solving for consistent initial conditions."
-    )
-    with idaeslog.solver_log(solver_log, level=idaeslog.DEBUG) as slc:
-        results = solver.solve(fs, tee=slc.tee)
-    if check_optimal_termination(results):
-        init_log.info("Successfully solved for consistent initial conditions")
-    else:
-        init_log.error("Failed to solve for consistent initial conditions")
-        raise ValueError("Solver failed in initialization")
-
-    deactivated[time.first()] = deactivate_model_at(
-        fs, time, time.first(), outlvl=idaeslog.ERROR
-    )[time.first()]
-
-    # Here, deactivate non-time-indexed components. Do this after solve
-    # for initial conditions in case these were used to specify initial
-    # conditions
-    con_unindexed_by_time = deactivate_constraints_unindexed_by(fs, time)
-    var_unindexed_by_time = fix_vars_unindexed_by(fs, time)
-
-    # Now model is completely inactive
-
-    # For each timestep, we need to
-    # 1. Activate model at points we're solving for
-    # 2. Fix initial conditions (differential variables at previous timestep)
-    #    of finite element
-    # 3. Solve the (now) square system
-    # 4. Revert the model to its prior state
-
-    # This will make use of the following dictionaries mapping
-    # time points -> time derivatives and time-differential variables
-    derivs_at_time = get_derivatives_at(fs, time, [t for t in time])
-    dvars_at_time = {
-        t: [d.parent_component().get_state_var()[d.index()] for d in derivs_at_time[t]]
-        for t in time
-    }
-
-    # Perform a solve for 1 -> nfe; i is the index of the finite element
-    init_log.info(
-        "Flowsheet has been deactivated. Beginning element-wise initialization"
-    )
-    for i in range(1, nfe + 1):
-        t_prev = time.at((i - 1) * ncp + 1)
-        # Non-initial time points in the finite element:
-        fe = [time.at(k) for k in range((i - 1) * ncp + 2, i * ncp + 2)]
-
-        init_log.info(f"Entering step {i}/{nfe} of initialization")
-
-        # Activate components of model that were active in the presumably
-        # square original system
-        for t in fe:
-            for comp in deactivated[t]:
-                if was_originally_active[id(comp)]:
-                    comp.activate()
-
-        # Get lists of derivative and differential variables
-        # at initial time point of finite element
-        init_deriv_list = derivs_at_time[t_prev]
-        init_dvar_list = dvars_at_time[t_prev]
-
-        # Variables that were originally fixed
-        fixed_vars = []
-        if fix_diff_only:
-            for drv in init_deriv_list:
-                # Cannot fix variables with value None.
-                # Any variable with value None was not solved for
-                # (either stale or not included in previous solve)
-                # and we don't want to fix it.
-                if not drv.fixed:
-                    fixed_vars.append(drv)
-                if not drv.value is None:
-                    drv.fix()
-            for dv in init_dvar_list:
-                if not dv.fixed:
-                    fixed_vars.append(dv)
-                if not dv.value is None:
-                    dv.fix()
-        else:
-            for con in fs.component_data_objects(Constraint, active=True):
-                for var in identify_variables(con.expr, include_fixed=False):
-                    t_idx = get_implicit_index_of_set(var, time)
-                    if t_idx is None:
-                        continue
-                    if t_idx <= t_prev:
-                        fixed_vars.append(var)
-                        var.fix()
-
-        # Initialize finite element from its initial conditions
-        for t in fe:
-            copy_values_at_time(
-                fs, fs, t, t_prev, copy_fixed=False, outlvl=idaeslog.ERROR
-            )
-
-        # Log that we are solving finite element {i}
-        init_log.info(f"Solving finite element {i}")
+    deactivated = {}
+    con_unindexed_by_time = None
+    var_unindexed_by_time = []
+    fixed_vars = []
+    try:
+        deactivated = deactivate_model_at(
+            fs, time, non_initial_time, outlvl=idaeslog.ERROR
+        )
 
         if not ignore_dof:
             if degrees_of_freedom(fs) != 0:
                 msg = (
-                    f"Model has nonzero degrees of freedom at finite element"
-                    f" {i}. This was unexpected. "
-                    f"Use keyword arg ignore_dof=True to skip this check."
+                    "Model has nonzero degrees of freedom at initial conditions."
+                    " This was unexpected. Use keyword arg ignore_dof=True to skip"
+                    " this check."
                 )
                 init_log.error(msg)
-                raise ValueError("Nonzero degrees of freedom")
+                raise ValueError("Nonzero degrees of freedom.")
 
+        init_log.info(
+            "Model is inactive except at t=0. Solving for consistent initial conditions."
+        )
         with idaeslog.solver_log(solver_log, level=idaeslog.DEBUG) as slc:
             results = solver.solve(fs, tee=slc.tee)
         if check_optimal_termination(results):
-            init_log.info(f"Successfully solved finite element {i}")
+            init_log.info("Successfully solved for consistent initial conditions")
         else:
-            init_log.error(f"Failed to solve finite element {i}")
-            raise ValueError("Failure in initialization solve")
+            init_log.error("Failed to solve for consistent initial conditions")
+            raise ValueError("Solver failed in initialization")
 
-        # Deactivate components that may have been activated
-        for t in fe:
-            for comp in deactivated[t]:
-                comp.deactivate()
+        deactivated[time.first()] = deactivate_model_at(
+            fs, time, time.first(), outlvl=idaeslog.ERROR
+        )[time.first()]
 
-        # Unfix variables that have been fixed
+        # Here, deactivate non-time-indexed components. Do this after solve
+        # for initial conditions in case these were used to specify initial
+        # conditions
+        con_unindexed_by_time = deactivate_constraints_unindexed_by(fs, time)
+        # A helper may raise after changing only part of the model. Keep
+        # the original free variables until the helper returns its list.
+        var_unindexed_by_time = [
+            v for v in fs.component_data_objects(Var) if not v.fixed
+        ]
+        var_unindexed_by_time = fix_vars_unindexed_by(fs, time)
+
+        # Now model is completely inactive
+
+        # For each timestep, we need to
+        # 1. Activate model at points we're solving for
+        # 2. Fix initial conditions (differential variables at previous timestep)
+        #    of finite element
+        # 3. Solve the (now) square system
+        # 4. Revert the model to its prior state
+
+        # This will make use of the following dictionaries mapping
+        # time points -> time derivatives and time-differential variables
+        derivs_at_time = get_derivatives_at(fs, time, [t for t in time])
+        dvars_at_time = {
+            t: [
+                d.parent_component().get_state_var()[d.index()]
+                for d in derivs_at_time[t]
+            ]
+            for t in time
+        }
+
+        # Perform a solve for 1 -> nfe; i is the index of the finite element
+        init_log.info(
+            "Flowsheet has been deactivated. Beginning element-wise initialization"
+        )
+        for i in range(1, nfe + 1):
+            t_prev = time.at((i - 1) * ncp + 1)
+            # Non-initial time points in the finite element:
+            fe = [time.at(k) for k in range((i - 1) * ncp + 2, i * ncp + 2)]
+
+            init_log.info(f"Entering step {i}/{nfe} of initialization")
+
+            # Activate components of model that were active in the presumably
+            # square original system
+            for t in fe:
+                for comp in deactivated[t]:
+                    if was_originally_active[id(comp)]:
+                        comp.activate()
+
+            # Get lists of derivative and differential variables
+            # at initial time point of finite element
+            init_deriv_list = derivs_at_time[t_prev]
+            init_dvar_list = dvars_at_time[t_prev]
+
+            # Track only variables fixed for this element.
+            if fix_diff_only:
+                for var in init_deriv_list + init_dvar_list:
+                    # Variables omitted from the previous solve may have no value.
+                    if not var.fixed and var.value is not None:
+                        fixed_vars.append(var)
+                        var.fix()
+            else:
+                for con in fs.component_data_objects(Constraint, active=True):
+                    for var in identify_variables(con.expr, include_fixed=False):
+                        t_idx = get_implicit_index_of_set(var, time)
+                        if t_idx is not None and t_idx <= t_prev:
+                            fixed_vars.append(var)
+                            var.fix()
+
+            # Initialize finite element from its initial conditions
+            for t in fe:
+                copy_values_at_time(
+                    fs, fs, t, t_prev, copy_fixed=False, outlvl=idaeslog.ERROR
+                )
+
+            # Log that we are solving finite element {i}
+            init_log.info(f"Solving finite element {i}")
+
+            if not ignore_dof:
+                if degrees_of_freedom(fs) != 0:
+                    msg = (
+                        f"Model has nonzero degrees of freedom at finite element"
+                        f" {i}. This was unexpected. "
+                        f"Use keyword arg ignore_dof=True to skip this check."
+                    )
+                    init_log.error(msg)
+                    raise ValueError("Nonzero degrees of freedom")
+
+            with idaeslog.solver_log(solver_log, level=idaeslog.DEBUG) as slc:
+                results = solver.solve(fs, tee=slc.tee)
+            if check_optimal_termination(results):
+                init_log.info(f"Successfully solved finite element {i}")
+            else:
+                init_log.error(f"Failed to solve finite element {i}")
+                raise ValueError("Failure in initialization solve")
+
+            # Deactivate components that may have been activated
+            for t in fe:
+                for comp in deactivated[t]:
+                    comp.deactivate()
+
+            # Unfix variables that have been fixed
+            for var in fixed_vars:
+                var.unfix()
+
+            fixed_vars.clear()
+
+            # Log that initialization step {i} has been finished
+            init_log.info(f"Initialization step {i} complete")
+
+    finally:
         for var in fixed_vars:
             var.unfix()
+        if con_unindexed_by_time is None:
+            # Deactivation did not finish, so its returned lists may be incomplete.
+            deactivated = {}
+            con_unindexed_by_time = [
+                c
+                for c in fs.component_data_objects((Block, Constraint))
+                if was_originally_active.get(id(c)) and not c.active
+            ]
+        # Reactivate components of the model that were originally active
+        for components in deactivated.values():
+            for comp in components:
+                if was_originally_active[id(comp)]:
+                    comp.activate()
 
-        # Log that initialization step {i} has been finished
-        init_log.info(f"Initialization step {i} complete")
-
-    # Reactivate components of the model that were originally active
-    for t in time:
-        for comp in deactivated[t]:
-            if was_originally_active[id(comp)]:
-                comp.activate()
-
-    for con in con_unindexed_by_time:
-        con.activate()
-    for var in var_unindexed_by_time:
-        var.unfix()
+        for con in con_unindexed_by_time:
+            con.activate()
+        for var in var_unindexed_by_time:
+            var.unfix()
 
     # Logger message that initialization is finished
     init_log.info("Initialization completed. Model has been reactivated")

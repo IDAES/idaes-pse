@@ -110,6 +110,10 @@ def svd_sparse(jacobian, number_singular_values):
 
     """
     u, s, vT = svds(jacobian, k=number_singular_values, which="SM")
+    order = np.argsort(s)
+    u = u[:, order]
+    s = s[order]
+    vT = vT[order, :]
 
     return u, s, vT.transpose()
 
@@ -419,11 +423,13 @@ class SVDToolbox:
                 f"object (got {constraint})."
             )
 
-        # Get index of variable in Jacobian
+        # Get the row in the equality-only Jacobian
         try:
-            con_idx = self.nlp.get_constraint_indices([constraint])[0]
+            con_idx = self.nlp.get_equality_constraint_indices([constraint])[0]
         except KeyError:
-            raise AttributeError(f"Could not find {constraint.name} in model.")
+            raise AttributeError(
+                f"Could not find {constraint.name} among the active equality constraints in the model."
+            )
 
         nonzeros = self.jacobian[con_idx, :].nonzero()
 

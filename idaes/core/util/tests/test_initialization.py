@@ -14,6 +14,8 @@
 Tests for math util methods.
 """
 
+from unittest.mock import Mock, patch
+
 import pytest
 from pyomo.environ import (
     Block,
@@ -30,6 +32,8 @@ from pyomo.environ import (
     TransformationFactory,
     check_optimal_termination,
 )
+from pyomo.dae import DerivativeVar
+from pyomo.opt import SolverResults, TerminationCondition
 from pyomo.network import Arc, Port
 
 from idaes.core import (
@@ -48,6 +52,8 @@ from idaes.core import (
     Component,
     Phase,
 )
+from idaes.core.util import dyn_utils
+from idaes.core.util.dyn_utils import get_activity_dict, get_fixed_dict
 from idaes.core.util.testing import PhysicalParameterTestBlock
 from idaes.core.util.model_statistics import degrees_of_freedom
 from idaes.models.unit_models import CSTR
@@ -1090,3 +1096,102 @@ def test_initialize_by_time_element():
 
     results = solver.solve(m.fs)
     assert check_optimal_termination(results)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("fix_diff_only", [True, False])
+@pytest.mark.parametrize(
+    "failure, message",
+    [
+        ("initial_dof", "Nonzero degrees of freedom"),
+        ("initial_solve", "Solver failed in initialization"),
+        ("element_dof", "Nonzero degrees of freedom"),
+        ("element_solve", "Failure in initialization solve"),
+        ("exception", "solver exception"),
+        (None, None),
+    ],
+)
+def test_initialize_by_time_element_restores_state(fix_diff_only, failure, message):
+    m = ConcreteModel()
+    m.fs = fs = FlowsheetBlock(dynamic=True, time_set=[0, 2], time_units=pyunits.s)
+    fs.x = Var(fs.time, initialize=1)
+    fs.dx = DerivativeVar(fs.x, wrt=fs.time, initialize=0)
+    fs.x[0].fix()
+    fs.y = Var(initialize=1)
+    fs.z = Var(initialize=1)
+    fs.z.fix()
+    fs.eq = Constraint(expr=fs.y == fs.z)
+    fs.ode = Constraint(fs.time, rule=lambda b, t: b.dx[t] == b.y)
+    TransformationFactory("dae.finite_difference").apply_to(fs, wrt=fs.time, nfe=2)
+    fs.b = Block(fs.time)
+    fs.b[1].deactivate()
+    fs.extra = Constraint(fs.time, rule=lambda b, t: b.x[t] >= 0)
+    fs.extra[2].deactivate()
+    activity = get_activity_dict(fs)
+    fixed = get_fixed_dict(fs)
+
+    optimal = SolverResults()
+    optimal.solver.termination_condition = TerminationCondition.optimal
+    failed = SolverResults()
+    failed.solver.termination_condition = TerminationCondition.infeasible
+    results = [optimal, optimal, optimal]
+    if failure == "initial_solve":
+        results[0] = failed
+    elif failure == "element_solve":
+        results[2] = failed
+    elif failure == "exception":
+        results[2] = ValueError("solver exception")
+    mock_solver = Mock()
+    mock_solver.solve.side_effect = results
+    dof = [0, int(failure == "initial_dof"), 0, int(failure == "element_dof")]
+    with patch("idaes.core.util.initialization.degrees_of_freedom", side_effect=dof):
+        if failure:
+            with pytest.raises(ValueError, match=message):
+                initialize_by_time_element(
+                    fs, fs.time, solver=mock_solver, fix_diff_only=fix_diff_only
+                )
+        else:
+            initialize_by_time_element(
+                fs,
+                fs.time,
+                solver=mock_solver,
+                fix_diff_only=fix_diff_only,
+                ignore_dof=True,
+            )
+    assert get_activity_dict(fs) == activity
+    assert get_fixed_dict(fs) == fixed
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "helper",
+    [
+        "deactivate_model_at",
+        "deactivate_constraints_unindexed_by",
+        "fix_vars_unindexed_by",
+    ],
+)
+def test_initialize_by_time_element_incomplete_setup(helper):
+    m = ConcreteModel()
+    m.fs = fs = FlowsheetBlock(dynamic=True, time_set=[0, 2], time_units=pyunits.s)
+    fs.x = Var(fs.time, initialize=1)
+    fs.y = Var(initialize=1)
+    fs.eq = Constraint(expr=fs.y == 1)
+    fs.ode = Constraint(fs.time, rule=lambda b, t: b.x[t] == b.y)
+    TransformationFactory("dae.finite_difference").apply_to(fs, wrt=fs.time, nfe=2)
+    activity = get_activity_dict(fs)
+    fixed = get_fixed_dict(fs)
+    optimal = SolverResults()
+    optimal.solver.termination_condition = TerminationCondition.optimal
+    mock_solver = Mock()
+    mock_solver.solve.return_value = optimal
+
+    def interrupt_setup(*args, **kwargs):
+        getattr(dyn_utils, helper)(*args, **kwargs)
+        raise RuntimeError("setup interrupted")
+
+    with patch(f"idaes.core.util.initialization.{helper}", side_effect=interrupt_setup):
+        with pytest.raises(RuntimeError, match="setup interrupted"):
+            initialize_by_time_element(fs, fs.time, solver=mock_solver, ignore_dof=True)
+    assert get_activity_dict(fs) == activity
+    assert get_fixed_dict(fs) == fixed

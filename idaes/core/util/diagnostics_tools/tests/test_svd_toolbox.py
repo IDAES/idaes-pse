@@ -14,6 +14,7 @@
 This module contains tests for the SVD Toolbox.
 """
 
+from unittest.mock import patch
 from io import StringIO
 from pyomo.contrib.pynumero.interfaces.external_grey_box import (
     ExternalGreyBoxBlock,
@@ -51,6 +52,20 @@ def dummy_callback(arg1):
 
 def dummy_callback2(arg1=None, arg2=None):
     pass
+
+
+@pytest.mark.unit
+def test_svd_sparse_unsorted():
+    u = np.eye(3)[:, :2]
+    vT = np.eye(3)[[1, 0], :]
+    s = np.array([3.0, 1.0])
+    with patch(
+        "idaes.core.util.diagnostics_tools.svd_toolbox.svds", return_value=(u, s, vT)
+    ):
+        left, values, right = svd_sparse(np.array([[0, 3, 0], [1, 0, 0], [0, 0, 5]]), 2)
+    np.testing.assert_array_equal(values, [1, 3])
+    np.testing.assert_array_equal(left, u[:, ::-1])
+    np.testing.assert_array_equal(right, vT[::-1, :].T)
 
 
 @pytest.mark.skipif(
@@ -431,6 +446,23 @@ The following constraints involve v[1]:
             svd.display_constraints_including_variable(variable=m2.y)
 
     @pytest.mark.unit
+    def test_display_variables_in_constraint_mixed(self):
+        m = ConcreteModel()
+        m.x = Var([1, 2, 3], initialize=1)
+        m.ineq = Constraint(expr=m.x[1] >= 0)
+        m.eq1 = Constraint(expr=m.x[1] + m.x[2] == 2)
+        m.eq2 = Constraint(expr=3 * m.x[2] - 2 * m.x[3] == 1)
+        svd = SVDToolbox(m)
+        stream = StringIO()
+        svd.display_variables_in_constraint(m.eq2, stream=stream)
+        assert stream.getvalue().split("\n\n")[1].splitlines() == [
+            "    x[2]: 3.000e+00",
+            "    x[3]: -2.000e+00",
+        ]
+        with pytest.raises(AttributeError, match="Could not find ineq.*equality"):
+            svd.display_variables_in_constraint(m.ineq, stream=stream)
+
+    @pytest.mark.unit
     def test_display_variables_in_constraint(self):
         m = ConcreteModel()
         m.s = Set(initialize=[1, 2, 3, 4])
@@ -495,6 +527,6 @@ The following variables are involved in c1:
         svd = SVDToolbox(m)
 
         with pytest.raises(
-            AttributeError, match="Could not find AbstractScalarConstraint in model."
+            AttributeError, match="Could not find AbstractScalarConstraint.*equality"
         ):
             svd.display_variables_in_constraint(constraint=c6)

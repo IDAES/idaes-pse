@@ -97,11 +97,11 @@ def check_parallel_jacobian(
 
     vectors_by_nz = {}
     for vecidx, vec in enumerate(vectors):
-        if vec.nnz == 0:
+        maxval = max(np.abs(vec.data), default=0)
+        if maxval == 0:
             # A zero vector has no direction to compare for parallelism.
             # Extreme Jacobian checks report the associated component.
             continue
-        maxval = max(np.abs(vec.data))
         # Construct tuple of sorted col/row indices that participate
         # in this vector (with non-negligible coefficient).
         nz = tuple(
@@ -111,6 +111,9 @@ def check_parallel_jacobian(
                 if abs(val) > tolerance and abs(val) / maxval > tolerance
             )
         )
+        if not nz:
+            # Stored entries may all be zero or below tolerance.
+            continue
         if nz in vectors_by_nz:
             # Store the index as well so we know what component this
             # correrponds to.
@@ -153,20 +156,20 @@ def extreme_jacobian_entries(
             get_jacobian (and thus having vlist and clist
             attributes)
         large: >= to this value is considered large
-        small: <= to this and >= zero is considered small
+        small: <= to this and > zero is considered small
         zero: <= to this value is ignored
 
     Returns:
         (list of tuples), Jacobian entry, Constraint, Variable
     """
-    el = []
-    for i, c in enumerate(nlp.clist):
-        for j in jac[i].indices:
-            v = nlp.vlist[j]
-            e = abs(jac[i, j])
-            if (e <= small and e > zero) or e >= large:
-                el.append((e, c, v))
-    return el
+    coo = jac.tocoo()
+    magnitudes = np.abs(coo.data)
+    indices = np.flatnonzero(
+        ((magnitudes <= small) & (magnitudes > zero)) | (magnitudes >= large)
+    )
+    return [
+        (magnitudes[k], nlp.clist[coo.row[k]], nlp.vlist[coo.col[k]]) for k in indices
+    ]
 
 
 def extreme_jacobian_rows(

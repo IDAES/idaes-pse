@@ -205,6 +205,30 @@ class TestAutoscaleVarMagnitude:
 
 class TestConstraintsByNorm:
     @pytest.mark.unit
+    @pytest.mark.parametrize("target", ["block", "indexed", "individual"])
+    def test_mixed_jacobian_rows(self, target):
+        m = ConcreteModel()
+        m.x = Var(initialize=1)
+        m.c = Constraint([1, 2, 3])
+        m.c[1] = 1e4 * m.x <= 1
+        m.c[2] = 1e-2 * m.x == 1
+        m.c[3] = m.x == 1
+        m.c[3].deactivate()
+
+        scaler = AutoScaler()
+        if target == "block":
+            scaler.scale_constraints_by_jacobian_norm(m)
+        elif target == "indexed":
+            scaler.scale_constraints_by_jacobian_norm(m.c)
+        else:
+            for con in m.c.values():
+                scaler.scale_constraints_by_jacobian_norm(con)
+
+        assert m.scaling_factor[m.c[2]] == pytest.approx(100)
+        assert m.scaling_factor[m.c[1]] == pytest.approx(1e-4)
+        assert m.c[3] not in m.scaling_factor
+
+    @pytest.mark.unit
     def test_not_block_or_var(self, model):
         scaler = AutoScaler()
 

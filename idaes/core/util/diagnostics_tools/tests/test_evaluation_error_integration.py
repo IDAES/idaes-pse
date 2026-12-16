@@ -313,6 +313,32 @@ class TestEvalErrorDetection(TestCase):
         )
 
     @pytest.mark.unit
+    def test_structural_evaluation_cautions(self):
+        m = ConcreteModel()
+        m.x = Var()
+        m.c = Constraint(expr=log(m.x) == 0)
+        dtb = DiagnosticsToolbox(m)
+
+        dtb.assert_no_structural_warnings()
+        dtb.assert_no_structural_warnings(ignore_evaluation_errors=True)
+        stream = StringIO()
+        dtb.report_structural_issues(stream)
+        report = stream.getvalue()
+        self.assertIn("0 WARNINGS", report)
+        self.assertIn(
+            "1 Cautions\n\n    Caution: Found 1 potential evaluation error.", report
+        )
+        self.assertIn(
+            "Suggested next steps:\n\n    display_potential_evaluation_errors()", report
+        )
+
+        stream = StringIO()
+        dtb.report_structural_issues(stream, ignore_evaluation_errors=True)
+        report = stream.getvalue()
+        self.assertIn("0 Cautions", report)
+        self.assertNotIn("display_potential_evaluation_errors()", report)
+
+    @pytest.mark.unit
     def test_display(self):
         stream = StringIO()
         m = ConcreteModel()
@@ -324,7 +350,7 @@ class TestEvalErrorDetection(TestCase):
         m.c3 = Constraint(expr=m.x - 1 >= 0)
         dtb = DiagnosticsToolbox(m)
         dtb.display_potential_evaluation_errors(stream=stream)
-        expected = "====================================================================================\n3 WARNINGS\n\n    c1: Potential log of a non-positive number in log(x); Argument bounds are (-inf, inf)\n    c2: Potential evaluation error in (x - 1)**2.5; base bounds are (-inf, inf); exponent bounds are (2.5, 2.5)\n    obj: Potential evaluation error in y**2.5; base bounds are (-inf, inf); exponent bounds are (2.5, 2.5)\n\n====================================================================================\n"
+        expected = "====================================================================================\n3 Cautions\n\n    c1: Potential log of a non-positive number in log(x); Argument bounds are (-inf, inf)\n    c2: Potential evaluation error in (x - 1)**2.5; base bounds are (-inf, inf); exponent bounds are (2.5, 2.5)\n    obj: Potential evaluation error in y**2.5; base bounds are (-inf, inf); exponent bounds are (2.5, 2.5)\n\n====================================================================================\n"
         got = stream.getvalue()
         exp_list = expected.split("\n")
         got_list = got.split("\n")
