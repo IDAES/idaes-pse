@@ -1683,36 +1683,37 @@ class SSLWCostingData(FlowsheetCostingBlockData):
         def capital_cost_constraint(blk):
             return blk.capital_cost == (blk.pump_capital_cost + blk.motor_capital_cost)
 
-    def cost_pressure_changer(blk, mover_type="compressor", **kwargs):
+    def cost_pressure_changer(blk, mover_type=None, **kwargs):
         """
-        Gateway method for costing pressure changers. This method attempts
-        to determine the type of pressure changer from the compressor and
-        thermodynamic assumption config arguments and then calls th
-        appropriate sub-method. As such, keyword arguments to this method
-        will depend on the sub-method called. Users are generally encouraged
-        to call the specific sub-methods directly as required.
+        Gateway method for costing pressure changers. Pressure changers with
+        compressor=False are always costed as turbines. For other units, the
+        default is a pump for the pump thermodynamic assumption and a
+        compressor otherwise. Keyword arguments are passed to the selected
+        costing method.
 
         Args:
-            mover_type: optional argument to indicate type of pressure changer.
+            mover_type: optional choice of compressor, pump, blower, fan or turbine.
         """
         if not blk.unit_model.config.compressor or mover_type == "turbine":
-            # Unit is a turbine
             SSLWCostingData.cost_turbine(blk, **kwargs)
-        elif mover_type == "compressor":
-            # Unit is a pump
+            return
+
+        if mover_type is None:
+            if (
+                blk.unit_model.config.thermodynamic_assumption
+                == ThermodynamicAssumption.pump
+            ):
+                mover_type = "pump"
+            else:
+                mover_type = "compressor"
+
+        if mover_type == "compressor":
             SSLWCostingData.cost_compressor(blk, **kwargs)
-        elif (
-            mover_type == "pump"
-            or blk.unit_model.config.thermodynamic_assumption
-            == ThermodynamicAssumption.pump
-        ):
-            # Unit is a pump
+        elif mover_type == "pump":
             SSLWCostingData.cost_pump(blk, **kwargs)
         elif mover_type == "blower":
-            # Unit is a pump
-            SSLWCostingData.cost_pump(blk, **kwargs)
+            SSLWCostingData.cost_blower(blk, **kwargs)
         elif mover_type == "fan":
-            # Unit is a pump
             SSLWCostingData.cost_fan(blk, **kwargs)
         else:
             raise ConfigurationError(

@@ -95,17 +95,20 @@ Variable                 Name                                 Notes
 Additional Constraints
 ----------------------
 
-1-D Shell and TubeHeat Exchanger models write the following additional Constraints to describe the heat transfer between the
-two sides of the heat exchanger.
+Each film coefficient is based on the tube surface wetted by that fluid.
+The shell fluid contacts the outer tube surface and the tube fluid contacts the inner surface.
 
-Firstly, heat transfer for the hot and cold sides to the tube wall is calculated as:
+* With ``shell_is_hot=True``, :math:`D_{hot} = D_{tube, outer}` and :math:`D_{cold} = D_{tube, inner}`.
+* With ``shell_is_hot=False``, :math:`D_{hot} = D_{tube, inner}` and :math:`D_{cold} = D_{tube, outer}`.
 
-.. math:: Q_{hot,t,x} = -U_{hot_t,x} \times N_{tubes} \times \pi \times D_{tube, outer} \times (T_{hot,t,x}-T_{wall,t,x}))
+If you previously adjusted the coefficients to compensate for the reversed diameters
+with ``shell_is_hot=False``, remove that adjustment.
 
-.. math:: Q_{cold,t,x} = U_{cold_t,x} \times N_{tubes} \times \pi \times D_{tube, inner} \times (T_{wall,t,x}-T_{cold,t,x}))
+The heat transfer rates per unit length at point :math:`x` and time :math:`t` are
 
-where :math:`Q_{hot,t,x}` and :math:`Q_{cold,t,x}` are the hot -and cold-side heat duties at point :math:`x` and time
-:math:`t`.
+.. math:: Q_{hot,t,x} = -U_{hot,t,x} \times N_{tubes} \times \pi \times D_{hot} \times (T_{hot,t,x}-T_{wall,t,x})
+
+.. math:: Q_{cold,t,x} = U_{cold,t,x} \times N_{tubes} \times \pi \times D_{cold} \times (T_{wall,t,x}-T_{cold,t,x})
 
 Next, overall heat conservation is enforced by the following constraint:
 

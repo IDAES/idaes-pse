@@ -34,11 +34,13 @@ from pyomo.environ import (
     value,
     Var,
 )
+from pyomo.util.calc_var_value import calculate_variable_from_constraint
 from pyomo.util.check_units import assert_units_consistent
 from pyomo.common.config import ConfigValue
 
 from idaes.core import FlowsheetBlock, UnitModelBlock, UnitModelCostingBlock
 from idaes.core.solvers import get_solver
+from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.model_statistics import degrees_of_freedom
 from idaes.models.unit_models import (
     Compressor,
@@ -922,6 +924,108 @@ def test_cost_blower(model, blower_type, material_type):
     assert check_optimal_termination(res)
 
     # TODO: Test case for solution checking
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kwargs", [{}, {"blower_type": BlowerType.Rotary}])
+def test_pressure_changer_blower(model, kwargs):
+    model.fs.unit.config.declare("compressor", ConfigValue(default=True))
+    model.fs.unit.config.declare(
+        "thermodynamic_assumption",
+        ConfigValue(default=ThermodynamicAssumption.isentropic),
+    )
+    model.fs.unit.work_mechanical = Param(
+        [0], initialize=101410.4, units=pyunits.J / pyunits.s
+    )
+
+    def blower_cost(fs, method, **arguments):
+        fs.unit.costing = UnitModelCostingBlock(
+            flowsheet_costing_block=fs.costing,
+            costing_method=method,
+            costing_method_arguments=arguments,
+        )
+        cost = fs.unit.costing
+        calculate_variable_from_constraint(
+            cost.base_cost_per_unit, cost.base_cost_per_unit_eq
+        )
+        calculate_variable_from_constraint(
+            cost.capital_cost, cost.capital_cost_constraint
+        )
+        return value(cost.capital_cost)
+
+    expected = blower_cost(model.clone().fs, SSLWCostingData.cost_blower, **kwargs)
+    actual = blower_cost(
+        model.fs, SSLWCostingData.cost_pressure_changer, mover_type="blower", **kwargs
+    )
+    assert actual == pytest.approx(expected)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "assumption, arguments, expected",
+    [
+        (ThermodynamicAssumption.pump, {}, "pump"),
+        (ThermodynamicAssumption.isentropic, {}, "compressor"),
+        (ThermodynamicAssumption.pump, {"mover_type": "compressor"}, "compressor"),
+        (ThermodynamicAssumption.isentropic, {"mover_type": "pump"}, "pump"),
+        (ThermodynamicAssumption.pump, {"mover_type": "fan"}, "fan"),
+    ],
+)
+def test_pressure_changer_costing(model, assumption, arguments, expected):
+    model.fs.properties = PhysicalParameterTestBlock()
+    model.fs.mover = PressureChanger(
+        property_package=model.fs.properties, thermodynamic_assumption=assumption
+    )
+    model.fs.mover.control_volume.properties_in[0].dens_mass = Param(
+        initialize=1000, units=pyunits.kg / pyunits.m**3
+    )
+    model.fs.mover.costing = UnitModelCostingBlock(
+        flowsheet_costing_block=model.fs.costing, costing_method_arguments=arguments
+    )
+    cost = model.fs.mover.costing
+    if expected == "pump":
+        assert isinstance(cost.pump_head, Var)
+        assert isinstance(cost.motor_capital_cost, Var)
+        assert isinstance(cost.motor_capital_cost_eq, Constraint)
+    elif expected == "compressor":
+        assert cost.drive_factor.value == 1
+        assert cost.material_factor.value == 2.5
+    else:
+        assert isinstance(cost.head_factor, Param)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("arguments", [{}, {"mover_type": "turbine"}])
+def test_pressure_changer_turbine(model, arguments):
+    model.fs.unit.config.declare("compressor", ConfigValue(default=False))
+    with patch.object(SSLWCostingData, "cost_turbine") as turbine:
+        model.fs.unit.costing = UnitModelCostingBlock(
+            flowsheet_costing_block=model.fs.costing,
+            costing_method=SSLWCostingData.cost_pressure_changer,
+            costing_method_arguments=arguments,
+        )
+        turbine.assert_called_once_with(model.fs.unit.costing)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "mover_type, error, message",
+    [
+        ("turbine", TypeError, "cost_turbine method is only appropriate"),
+        ("invalid", ConfigurationError, "unrecognized value for mover_type"),
+    ],
+)
+def test_pressure_changer_invalid_type(model, mover_type, error, message):
+    model.fs.unit.config.declare("compressor", ConfigValue(default=True))
+    model.fs.unit.config.declare(
+        "thermodynamic_assumption", ConfigValue(default=ThermodynamicAssumption.pump)
+    )
+    with pytest.raises(error, match=message):
+        model.fs.unit.costing = UnitModelCostingBlock(
+            flowsheet_costing_block=model.fs.costing,
+            costing_method=SSLWCostingData.cost_pressure_changer,
+            costing_method_arguments={"mover_type": mover_type},
+        )
 
 
 @pytest.mark.integration

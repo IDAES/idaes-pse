@@ -604,6 +604,64 @@ class TestBuild:
         return m
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("basis", [1, 2], ids=["molar", "mass"])
+    @pytest.mark.parametrize("time_units, end", [(units.s, 60), (units.min, 1)])
+    def test_accumulation_time_units(self, basis, time_units, end):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=True, time_set=[0, end], time_units=time_units)
+        m.fs.properties = PhysicalParameterTestBlock()
+        m.fs.properties.basis_switch = basis
+        m.fs.unit = MSContactor(
+            number_of_finite_elements=1,
+            streams={
+                "A": {"property_package": m.fs.properties},
+                "B": {"property_package": m.fs.properties},
+            },
+        )
+        unit = m.fs.unit
+        TransformationFactory("dae.finite_difference").apply_to(
+            m, wrt=m.fs.time, nfe=1, scheme="BACKWARD"
+        )
+
+        # Equal inlet and outlet flows leave only transfer at one unit per second.
+        unit.material_transfer_term[end, 1, "A", "B", "c1"] = 1
+        unit.energy_transfer_term[end, 1, "A", "B"] = 1
+        for p in m.fs.properties.phase_list:
+            unit.A_material_holdup[0, 1, p, "c1"] = 0
+            unit.A_material_holdup[end, 1, p, "c1"] = 30
+            unit.A_material_accumulation[end, 1, p, "c1"] = 30 / end
+            unit.A_energy_holdup[0, 1, p] = 0
+            unit.A_energy_holdup[end, 1, p] = 30
+            unit.A_energy_accumulation[end, 1, p] = 30 / end
+            assert value(
+                unit.A_material_accumulation_disc_eq[end, 1, p, "c1"].body
+            ) == pytest.approx(0)
+            assert value(
+                unit.A_energy_accumulation_disc_eq[end, 1, p].body
+            ) == pytest.approx(0)
+
+        residuals = [
+            value(unit.A_material_balance[end, 1, "c1"].body),
+            value(unit.A_energy_balance[end, 1].body),
+        ]
+        assert residuals == pytest.approx([0, 0]), residuals
+
+    @pytest.mark.unit
+    def test_dimensionless_material_accumulation(self):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=True, time_units=units.s)
+        m.fs.properties = PhysicalParameterTestBlock()
+        m.fs.properties.basis_switch = 3
+        m.fs.unit = MSContactor(
+            number_of_finite_elements=1,
+            streams={
+                "A": {"property_package": m.fs.properties},
+                "B": {"property_package": m.fs.properties},
+            },
+        )
+        assert m.fs.unit.A_material_accumulation.get_units() is None
+
+    @pytest.mark.unit
     def test_config(self, model):
         assert not model.fs.unit.config.dynamic
         assert not model.fs.unit.config.has_holdup
@@ -3073,6 +3131,46 @@ class TestReactions:
         )
 
         return m
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("dynamic", [True, False], ids=["dynamic", "reacting"])
+    def test_sparse_phase_component_balance(self, dynamic):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=dynamic, time_units=units.s)
+        m.fs.properties = PhysicalParameterTestBlock()
+        m.fs.properties.get_phase_component_set().remove(("p2", "c1"))
+        stream = {"property_package": m.fs.properties}
+        if not dynamic:
+            m.fs.properties._has_inherent_reactions = True
+            m.fs.reactions = ReactionParameterTestBlock(
+                property_package=m.fs.properties
+            )
+            m.fs.heterogeneous = DummyHeterogeneousReactionsParameterBlock()
+            stream.update(
+                reaction_package=m.fs.reactions,
+                has_rate_reactions=True,
+                has_equilibrium_reactions=True,
+            )
+
+        m.fs.unit = MSContactor(
+            number_of_finite_elements=1,
+            streams={"A": stream, "B": {"property_package": m.fs.properties}},
+            heterogeneous_reactions=None if dynamic else m.fs.heterogeneous,
+        )
+        unit = m.fs.unit
+        # With equal inlet and outlet flows, transfer must balance the
+        # accumulation or all four generation terms in the only valid phase.
+        if dynamic:
+            unit.A_material_accumulation[0, 1, "p1", "c1"] = 5
+            unit.material_transfer_term[0, 1, "A", "B", "c1"] = 5
+        else:
+            unit.A_rate_reaction_generation[0, 1, "p1", "c1"] = 1
+            unit.A_equilibrium_reaction_generation[0, 1, "p1", "c1"] = 2
+            unit.A_inherent_reaction_generation[0, 1, "p1", "c1"] = 3
+            unit.A_heterogeneous_reactions_generation[0, 1, "p1", "c1"] = 4
+            unit.material_transfer_term[0, 1, "A", "B", "c1"] = -10
+
+        assert value(unit.A_material_balance[0, 1, "c1"].body) == pytest.approx(0)
 
     @pytest.mark.unit
     def test_inherent_reactions(self, model):

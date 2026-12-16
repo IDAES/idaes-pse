@@ -2650,6 +2650,10 @@ class IdealTestBlockData(StateBlockData):
             self.params.phase_list, self.params.component_list, initialize=0.5
         )
 
+        self.mass_frac_phase_comp = Var(
+            self.params.phase_list, self.params.component_list, initialize=0.5
+        )
+
         self.test_var = Var(initialize=1)
         self.test_var_comp = Var(self.params.component_list, initialize=1)
         self.test_var_phase = Var(self.params.phase_list, initialize=1)
@@ -3249,6 +3253,37 @@ class TestIdealConstruction(object):
         assert not hasattr(m.fs.sep, "scaling_hint")
         assert m.fs.sep.mixed_state[0].variables_scaled
         assert m.fs.sep.mixed_state[0].constraints_scaled
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("member", ["mole_frac_phase_comp", "mass_frac_phase_comp"])
+    @pytest.mark.parametrize("phase, outlet", [("p1", "outlet_1"), ("p2", "outlet_2")])
+    def test_phase_split_composition_over_time(
+        self, monkeypatch, member, phase, outlet
+    ):
+        def define_state_vars(state):
+            return {member: state.component(member)}
+
+        monkeypatch.setattr(IdealTestBlockData, "define_state_vars", define_state_vars)
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=False, time_set=[0, 1])
+        m.fs.pp = IdealTestBlock()
+        m.fs.sep = Separator(
+            property_package=m.fs.pp,
+            ideal_separation=True,
+            split_basis=SplittingType.phaseFlow,
+            ideal_split_map={"p1": "outlet_1", "p2": "outlet_2"},
+        )
+
+        for t, fraction in [(0, 0.9), (1, 0.2)]:
+            composition = m.fs.sep.mixed_state[t].component(member)
+            composition[phase, "c1"] = fraction
+            composition[phase, "c2"] = 1 - fraction
+
+        fractions = getattr(m.fs.sep, outlet).vars[member]
+        current = m.fs.sep.mixed_state[1].component(member)
+        for j, expected in [("c1", 0.2), ("c2", 0.8)]:
+            assert value(fractions[1, phase, j]) == pytest.approx(expected)
+            assert fractions[1, phase, j].expr is current[phase, j]
 
     @pytest.mark.unit
     def test_mole_frac_phase_w_phase_split(self):

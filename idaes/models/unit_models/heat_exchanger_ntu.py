@@ -59,6 +59,31 @@ __author__ = "Paul Akula, Andrew Lee"
 _log = idaeslog.getLogger(__name__)
 
 
+def _solve_with_duty_guess(model, solver, solve_log, hot_duty, cold_duty):
+    """Temporarily replace energy balances with guesses for unspecified duties."""
+    fixed_duties = []
+    deactivated_balances = []
+    try:
+        for t, duty in model.heat_duty.items():
+            if duty.fixed:
+                continue
+            balance = model.energy_balance_constraint[t]
+            if balance.active:
+                balance.deactivate()
+                deactivated_balances.append(balance)
+            duty.fix(cold_duty)
+            fixed_duties.append(duty)
+            model.hot_side.heat[t].set_value(hot_duty)
+
+        with idaeslog.solver_log(solve_log, idaeslog.DEBUG) as slc:
+            return solver.solve(model, tee=slc.tee)
+    finally:
+        for duty in fixed_duties:
+            duty.unfix()
+        for balance in deactivated_balances:
+            balance.activate()
+
+
 class HXNTUInitializer(SingleControlVolumeUnitInitializer):
     """
     Initializer for NTU Heat Exchanger units.
@@ -139,20 +164,9 @@ class HXNTUInitializer(SingleControlVolumeUnitInitializer):
         init_log.info_high("Initialization Step 1b (cold side) Complete.")
 
         # ---------------------------------------------------------------------
-        # Solve unit without heat transfer equation
-        model.energy_balance_constraint.deactivate()
-
-        model.cold_side.heat.fix(duty)
-        for i in model.hot_side.heat:
-            model.hot_side.heat[i].set_value(-duty)
-
-        with idaeslog.solver_log(solve_log, idaeslog.DEBUG) as slc:
-            res = solver.solve(model, tee=slc.tee)
-
+        res = _solve_with_duty_guess(model, solver, solve_log, -duty, duty)
         init_log.info_high("Initialization Step 2 {}.".format(idaeslog.condition(res)))
 
-        model.cold_side.heat.unfix()
-        model.energy_balance_constraint.activate()
         # ---------------------------------------------------------------------
         # Solve unit
         with idaeslog.solver_log(solve_log, idaeslog.DEBUG) as slc:
@@ -548,9 +562,6 @@ constructed,
         init_log.info_high("Initialization Step 1b (cold side) Complete.")
 
         # ---------------------------------------------------------------------
-        # Solve unit without heat transfer equation
-        self.energy_balance_constraint.deactivate()
-
         # Get side 1 and side 2 heat units, and convert duty as needed
         s1_units = hot_side.heat.get_units()
         s2_units = cold_side.heat.get_units()
@@ -577,17 +588,8 @@ constructed,
                 duty[0], from_units=duty[1], to_units=s2_units
             )
 
-        cold_side.heat.fix(s2_duty)
-        for i in hot_side.heat:
-            hot_side.heat[i].value = s1_duty
-
-        with idaeslog.solver_log(solve_log, idaeslog.DEBUG) as slc:
-            res = opt.solve(self, tee=slc.tee)
-
+        res = _solve_with_duty_guess(self, opt, solve_log, s1_duty, s2_duty)
         init_log.info_high("Initialization Step 2 {}.".format(idaeslog.condition(res)))
-
-        cold_side.heat.unfix()
-        self.energy_balance_constraint.activate()
 
         # ---------------------------------------------------------------------
         # Solve unit

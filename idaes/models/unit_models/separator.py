@@ -2160,7 +2160,7 @@ def _e_rule_mole_mass_frac_phase_comp(b, t, p, j, mixed_block, var_obj, outlet):
 
     if (p, j) in pc_set:
         if b.config.split_basis == SplittingType.phaseFlow:
-            return var_obj[p, j]
+            return mixed_block[t].component(var_obj.local_name)[p, j]
         elif b.config.split_basis == SplittingType.componentFlow:
             if split_map[j] == outlet:
                 return 1

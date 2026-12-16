@@ -407,14 +407,21 @@ class PIDControllerData(UnitModelBlockData):
 
                 @self.Constraint(doc="Calculate initial e_i based on output")
                 def initial_integral_error_eqn(b):
+                    if self.config.mv_bound_type == ControllerMVBoundType.LOGISTIC:
+                        mv_target = (b.mv_lb + b.mv_ub) / 2 + (
+                            b.mv_ub - b.mv_lb
+                        ) / b.logistic_bound_k * pyo.log(
+                            (b.manipulated_var[t0] - b.mv_lb)
+                            / (b.mv_ub - b.manipulated_var[t0])
+                        )
+                    else:
+                        mv_target = b.manipulated_var[t0]
                     if self.config.controller_type == ControllerType.PI:
                         return b.mv_integral_component[t0] == (
-                            b.manipulated_var[t0]
-                            - b.mv_ref[t0]
-                            - b.gain_p[t0] * b.error[t0]
+                            mv_target - b.mv_ref[t0] - b.gain_p[t0] * b.error[t0]
                         )
                     return b.mv_integral_component[t0] == (
-                        b.manipulated_var[t0]
+                        mv_target
                         - b.mv_ref[t0]
                         - b.gain_p[t0] * b.error[t0]
                         - b.gain_d[t0] * b.derivative_term[t0]

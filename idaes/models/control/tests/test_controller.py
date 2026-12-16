@@ -25,6 +25,7 @@ from pyomo.environ import (
     Constraint,
     Expression,
     Param,
+    TransformationFactory,
     value,
     Var,
     units as pyunits,
@@ -222,7 +223,57 @@ def test_pd_control():
     )
 
 
+@pytest.mark.component
+@pytest.mark.parametrize("controller_type", [ControllerType.PI, ControllerType.PID])
+@pytest.mark.parametrize(
+    "lb, ub, initial_mv, mv_ref, pv_val, sp_val, gain_p, units",
+    [
+        (0, 1, 0.25, 0.25, 1, 1, 1, pyunits.dimensionless),
+        (2, 6, 3, 3, 1, 1, 1, pyunits.K),
+        (0, 1, 0.25, 0.25, 1, 2, 10, pyunits.dimensionless),
+        (0.05, 0.10, 0.06, 0.5, 1, 1, 1, pyunits.dimensionless),
+    ],
+)
+def test_logistic_initial_integral(
+    controller_type, lb, ub, initial_mv, mv_ref, pv_val, sp_val, gain_p, units
+):
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=True, time_set=[0, 1], time_units=pyunits.s)
+    m.fs.pv = Var(m.fs.time, units=pyunits.m)
+    m.fs.mv = Var(m.fs.time, units=units)
+    unit = m.fs.unit = PIDController(
+        process_var=m.fs.pv,
+        manipulated_var=m.fs.mv,
+        controller_type=controller_type,
+        mv_bound_type=ControllerMVBoundType.LOGISTIC,
+        calculate_initial_integral=True,
+    )
+    assert_units_consistent(m)
+    TransformationFactory("dae.finite_difference").apply_to(m, nfe=1)
+    unit.mv_lb.set_value(lb)
+    unit.mv_ub.set_value(ub)
+    m.fs.mv[0].fix(initial_mv)
+    m.fs.pv.fix(pv_val)
+    unit.setpoint.fix(sp_val)
+    unit.mv_ref.fix(mv_ref)
+    unit.gain_p.fix(gain_p)
+    unit.gain_i.fix(1)
+    if controller_type == ControllerType.PID:
+        unit.gain_d.fix(1)
+        unit.derivative_term[0].fix(0)
+
+    assert degrees_of_freedom(m) == 0
+    assert check_optimal_termination(get_solver().solve(m))
+    if pv_val == sp_val:
+        assert value(m.fs.mv[1]) == pytest.approx(initial_mv, abs=1e-7)
+    else:
+        assert value(unit.mv_eqn[0].body) == pytest.approx(
+            value(unit.mv_eqn[0].lower), abs=1e-7
+        )
+
+
 @pytest.mark.unit
+@pytest.mark.parametrize("mv_bound_type", list(ControllerMVBoundType))
 @pytest.mark.parametrize("calculate_initial_integral", [False, True])
 @pytest.mark.parametrize(
     "controller_type",
@@ -233,7 +284,7 @@ def test_pd_control():
         ControllerType.PID,
     ],
 )
-def test_scaling(controller_type, calculate_initial_integral):
+def test_scaling(controller_type, calculate_initial_integral, mv_bound_type):
     m = ConcreteModel()
     nt = 3  # Three timepoints
     m.fs = FlowsheetBlock(dynamic=True, time_set=range(nt), time_units=pyunits.s)
@@ -246,6 +297,7 @@ def test_scaling(controller_type, calculate_initial_integral):
         manipulated_var=m.fs.manipulated_var,
         controller_type=controller_type,
         calculate_initial_integral=calculate_initial_integral,
+        mv_bound_type=mv_bound_type,
     )
 
     for t in m.fs.time:
@@ -254,6 +306,7 @@ def test_scaling(controller_type, calculate_initial_integral):
 
     iscale.calculate_scaling_factors(m)
 
+    assert unit.mv_eqn[0].active == (not calculate_initial_integral)
     if (
         controller_type in (ControllerType.PI, ControllerType.PID)
         and calculate_initial_integral
