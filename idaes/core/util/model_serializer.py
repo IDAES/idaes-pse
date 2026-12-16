@@ -834,7 +834,7 @@ def _read_component(sd, o, wts, lookup=None, suffixes=None, root_name=None):
                 setattr(o, a, odict[a])
         except KeyError as e:
             if wts.ignore_missing:
-                return
+                continue
             else:
                 raise e
     if isinstance(o, Suffix):
@@ -884,7 +884,7 @@ def _read_component_data(sd, o, wts, lookup=None, suffixes=None):
             edict = sd[repr(key)]
         except KeyError as e:  # data was missing either ignore or raise except
             if wts.ignore_missing:
-                return  # if ignore missing option its okay
+                continue
             else:
                 raise e  # else raise exception
         if ff is not None:  # if a filter function was given, use it to make a
@@ -905,7 +905,7 @@ def _read_component_data(sd, o, wts, lookup=None, suffixes=None):
                     setattr(el, a, edict[a])
             except KeyError as e:  # attribute missing
                 if wts.ignore_missing:
-                    return  # if ignore option then is okay
+                    continue
                 else:
                     raise e  # otherwise raise an exception
         if _may_have_subcomponents(el) and "__pyomo_components__" in edict:
@@ -941,7 +941,7 @@ def component_data_from_dict(sd, o, wts):
                 setattr(el, a, edict[a])
         except KeyError as e:  # attribute missing
             if wts.ignore_missing:
-                return  # if ignore option then is okay
+                continue
             else:
                 raise e  # otherwise raise an exception
     if _may_have_subcomponents(el):  # read sub-components of block-like

@@ -22,7 +22,11 @@ from tempfile import mkdtemp
 import numpy as np
 from pyomo.environ import *
 from idaes.core.util import to_json, from_json, StoreSpec
-from idaes.core.util.model_serializer import _can_serialize, _only_fixed
+from idaes.core.util.model_serializer import (
+    _can_serialize,
+    _only_fixed,
+    component_data_from_dict,
+)
 import shutil
 import pytest
 
@@ -623,6 +627,51 @@ def test_custom_encoder():
     )
     assert json.loads(saved)["__metadata__"]["other"]["obj"] == "custom"
     assert options == {"cls": CustomEncoder}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "path, expected_first",
+    [
+        (("active",), 1),
+        (("data", "None", "active"), 1),
+        (("data", "None", "__pyomo_components__", "x"), 0),
+        (("data", "None", "__pyomo_components__", "x", "data", "1"), 0),
+        (("data", "None", "__pyomo_components__", "x", "data", "1", "fixed"), 1),
+    ],
+)
+def test_ignore_missing(path, expected_first):
+    model = ConcreteModel(name="model")
+    model.x = Var([1, 2], initialize={1: 1, 2: 2})
+    model.y = Var(initialize=3)
+    saved = to_json(model, return_dict=True)
+    entry = saved["model"]
+    for key in path[:-1]:
+        entry = entry[key]
+    del entry[path[-1]]
+
+    model.x[1].set_value(0)
+    model.x[2].set_value(0)
+    model.y.set_value(0)
+    from_json(model, sd=saved, wts=StoreSpec(ignore_missing=True))
+    assert model.x[1].value == expected_first
+    assert model.x[2].value == (0 if path[-1] == "x" else 2)
+    assert model.y.value == 3
+
+    with pytest.raises(KeyError) as exc:
+        from_json(model, sd=saved, wts=StoreSpec(ignore_missing=False))
+    assert exc.value.args == (path[-1],)
+
+
+@pytest.mark.unit
+def test_component_data_ignore_missing():
+    model = ConcreteModel()
+    model.x = Var(initialize=0)
+    saved = {"value": 4}
+    component_data_from_dict(saved, model.x, StoreSpec(ignore_missing=True))
+    assert model.x.value == 4
+    with pytest.raises(KeyError, match="fixed"):
+        component_data_from_dict(saved, model.x, StoreSpec(ignore_missing=False))
 
 
 if __name__ == "__main__":
