@@ -142,7 +142,7 @@ reference it here.""",
             domain=ListOf(float),
             description="Set of points for initializing time domain",
             doc="""Set of points for initializing time domain. This should be a
-list of floating point numbers,
+list of floating point numbers. Cannot be specified together with time.
 **default** - [0].""",
         ),
     )
@@ -333,6 +333,10 @@ within this flowsheet if not otherwise specified,
             )
 
         if self.config.time is not None:
+            if self.config.get("time_set") in self.config.user_values():
+                raise ConfigurationError(
+                    f"{self.name} - time and time_set cannot both be specified."
+                )
             # Validate user provided time domain
             if self.config.dynamic is True and not isinstance(
                 self.config.time, ContinuousSet
