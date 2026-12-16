@@ -475,7 +475,7 @@ def propagate_uncertainty(
 
     Raises
     ------
-    Exception
+    TypeError
         if model_uncertain is neither 'ConcreteModel' nor 'function'.
     """
     # define Pyomo model
@@ -485,8 +485,9 @@ def propagate_uncertainty(
         else:
             model = model_uncertain()
     except TypeError as e:
-        raise """
-        model_uncertain must be either python function or Pyomo ConcreteModel"""
+        raise TypeError(
+            "model_uncertain must be either a Python callable or a Pyomo ConcreteModel"
+        ) from e
 
     # check and convert (optional) covariance matrix
     if isinstance(cov, np.ndarray):

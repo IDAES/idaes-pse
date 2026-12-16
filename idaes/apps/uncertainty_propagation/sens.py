@@ -157,6 +157,8 @@ def sensitivity_calculation(
         dotsens = SolverFactory("dot_sens", solver_io="nl")
         ipopt = SolverFactory("ipopt", solver_io="nl")
 
+        if solver_options is not None:
+            ipopt.options = solver_options
         ipopt.solve(m, tee=tee)
         m.ipopt_zL_in.update(m.ipopt_zL_out)  #: important!
         m.ipopt_zU_in.update(m.ipopt_zU_out)  #: important!
@@ -169,6 +171,8 @@ def sensitivity_calculation(
 
     if method == "sipopt":
         ipopt_sens = SolverFactory("ipopt_sens", solver_io="nl")
+        if solver_options is not None:
+            ipopt_sens.options = solver_options.copy()
         ipopt_sens.options["run_sens"] = "yes"
 
         # Send the model to the ipopt_sens and collect the solution
@@ -198,7 +202,7 @@ def sensitivity_calculation(
     return m
 
 
-def get_dsdp(model, theta_names, theta, var_dic={}, tee=False, solver_options=None):
+def get_dsdp(model, theta_names, theta, var_dic=None, tee=False, solver_options=None):
     """This function calculates gradient vector of the (decision variables,
     parameters) with respect to the parameters (theta_names).
 
@@ -252,6 +256,8 @@ def get_dsdp(model, theta_names, theta, var_dic={}, tee=False, solver_options=No
     perturbed_Param = []
     m.extra = ConstraintList()
     kk = 0
+    if var_dic is None:
+        var_dic = {}
     if var_dic == {}:
         for i in theta_names:
             var_dic[i] = i
@@ -282,7 +288,13 @@ def get_dsdp(model, theta_names, theta, var_dic={}, tee=False, solver_options=No
         perturbed_Param.append(ptb_param)
 
     m_kaug_dsdp = sensitivity_calculation(
-        "kaug", m, original_Param, perturbed_Param, tee
+        "kaug",
+        m,
+        original_Param,
+        perturbed_Param,
+        cloneModel=False,
+        tee=tee,
+        solver_options=solver_options,
     )
     try:
         with open("./dsdp/col_row.col", "r") as myfile:
