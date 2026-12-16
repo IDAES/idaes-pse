@@ -52,7 +52,6 @@ from pyomo.environ import (
     check_optimal_termination,
     Constraint,
     log,
-    NonNegativeReals,
     value,
     Var,
     exp,
@@ -766,7 +765,7 @@ class ActivityCoeffStateBlockData(StateBlockData):
         if self.params.config.state_vars == "FTPz":
             self.flow_mol = Var(
                 initialize=1.0,
-                domain=NonNegativeReals,
+                bounds=(0, None),
                 doc="Total molar flowrate [mol/s]",
                 units=pyunits.mol / pyunits.s,
             )
@@ -778,13 +777,13 @@ class ActivityCoeffStateBlockData(StateBlockData):
             )
             self.pressure = Var(
                 initialize=101325,
-                domain=NonNegativeReals,
+                bounds=(0, None),
                 doc="State pressure [Pa]",
                 units=pyunits.Pa,
             )
             self.temperature = Var(
                 initialize=298.15,
-                domain=NonNegativeReals,
+                bounds=(0, None),
                 doc="State temperature [K]",
                 units=pyunits.K,
             )
@@ -792,19 +791,19 @@ class ActivityCoeffStateBlockData(StateBlockData):
             self.flow_mol_comp = Var(
                 self.params.component_list,
                 initialize=1 / len(self.params.component_list),
-                domain=NonNegativeReals,
+                bounds=(0, None),
                 doc="Component molar flowrate [mol/s]",
                 units=pyunits.mol / pyunits.s,
             )
             self.pressure = Var(
                 initialize=101325,
-                domain=NonNegativeReals,
+                bounds=(0, None),
                 doc="State pressure [Pa]",
                 units=pyunits.Pa,
             )
             self.temperature = Var(
                 initialize=298.15,
-                domain=NonNegativeReals,
+                bounds=(0, None),
                 doc="State temperature [K]",
                 units=pyunits.K,
             )

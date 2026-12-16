@@ -11,7 +11,7 @@
 # for full copyright and license information.
 #################################################################################
 
-from pyomo.environ import Binary, Constraint, Expression, NonNegativeReals, Param, Var
+from pyomo.environ import Binary, Constraint, Expression, Param, Var
 from pyomo.common.config import (
     Bool,
     ConfigDict,
@@ -260,7 +260,6 @@ class DesignModelData(ProcessBlockData):
             data["design_var"],
             Var(
                 doc="Design variable",
-                within=NonNegativeReals,
                 bounds=(0, data["design_var_bounds"][1]),
             ),
         )
@@ -623,14 +622,14 @@ class StorageModelData(ProcessBlockData):
         super().build()
 
         self.initial_holdup = Var(
-            within=NonNegativeReals,
+            bounds=(0, None),
             doc="Holdup/charge at the beginning of the time interval",
         )
         self.final_holdup = Var(
-            within=NonNegativeReals, doc="Holdup/charge at the end of the time interval"
+            bounds=(0, None), doc="Holdup/charge at the end of the time interval"
         )
-        self.charge_rate = Var(within=NonNegativeReals, doc="Charge rate")
-        self.discharge_rate = Var(within=NonNegativeReals, doc="Discharge rate")
+        self.charge_rate = Var(bounds=(0, None), doc="Charge rate")
+        self.discharge_rate = Var(bounds=(0, None), doc="Discharge rate")
 
         def _add_upper_bound(var_name, bound):
             if isinstance(bound, (int, float)) or bound is None:
@@ -659,8 +658,9 @@ class StorageModelData(ProcessBlockData):
             isinstance(self.config.min_holdup, (int, float))
             or self.config.min_holdup is None
         ):
-            self.final_holdup.setlb(self.config.min_holdup)
-            self.initial_holdup.setlb(self.config.min_holdup)
+            minimum = max(0, self.config.min_holdup or 0)
+            self.final_holdup.setlb(minimum)
+            self.initial_holdup.setlb(minimum)
 
         else:
             # Set a lower bound on holdup

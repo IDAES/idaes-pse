@@ -402,11 +402,11 @@ class StochasticProgramBidder(AbstractBidder):
         for i in model.SCENARIOS:
             time_index = model.fs[i].power_output_ref.index_set()
             model.fs[i].day_ahead_power = pyo.Var(
-                time_index, initialize=0, within=pyo.NonNegativeReals
+                time_index, initialize=0, bounds=(0, None)
             )
 
             model.fs[i].real_time_underbid_power = pyo.Var(
-                time_index, initialize=0, within=pyo.NonNegativeReals
+                time_index, initialize=0, bounds=(0, None)
             )
 
             model.fs[i].day_ahead_power_ub = pyo.Constraint(

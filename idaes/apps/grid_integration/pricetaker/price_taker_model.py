@@ -23,7 +23,6 @@ from pyomo.environ import (
     RangeSet,
     Objective,
     Constraint,
-    NonNegativeReals,
     Expression,
     maximize,
     # creating a new name to avoid pylint warning on outerscope variable
@@ -1082,13 +1081,13 @@ class PriceTakerModel(ConcreteModel):
         # pylint: disable=attribute-defined-outside-init
         self.cashflows = Block()
         cf = self.cashflows
-        cf.capex = Var(within=NonNegativeReals, doc="Total CAPEX")
+        cf.capex = Var(bounds=(0, None), doc="Total CAPEX")
         cf.capex_calculation = Constraint(expr=cf.capex == capex_expr)
 
-        cf.fom = Var(within=NonNegativeReals, doc="Yearly Fixed O&M Cost")
+        cf.fom = Var(bounds=(0, None), doc="Yearly Fixed O&M Cost")
         cf.fom_calculation = Constraint(expr=cf.fom == fom_expr)
 
-        cf.depreciation = Var(within=NonNegativeReals, doc="Yearly depreciation")
+        cf.depreciation = Var(bounds=(0, None), doc="Yearly depreciation")
         cf.depreciation_calculation = Constraint(
             expr=cf.depreciation == cf.capex / lifetime
         )
@@ -1107,7 +1106,7 @@ class PriceTakerModel(ConcreteModel):
             )
         )
 
-        cf.corporate_tax = Var(within=NonNegativeReals, doc="Corporate tax")
+        cf.corporate_tax = Var(bounds=(0, None), doc="Corporate tax")
         cf.corporate_tax_calculation = Constraint(
             expr=cf.corporate_tax
             >= corporate_tax_rate * (cf.net_cash_inflow - cf.fom - cf.depreciation)

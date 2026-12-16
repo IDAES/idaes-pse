@@ -175,6 +175,18 @@ def bidder_object():
     return bidder_object
 
 
+@pytest.mark.unit
+def test_bid_power_bounds(bidder_object):
+    model = bidder_object.day_ahead_model
+    fs = model.fs[model.SCENARIOS.first()]
+    for power in (fs.day_ahead_power, fs.real_time_underbid_power):
+        var = power[power.index_set().first()]
+        assert var.domain is pyo.Reals
+        assert var.lb == 0
+        var.setlb(-1)
+        assert var.lb == -1
+
+
 @pytest.mark.component
 @pytest.mark.skipif(
     not prescient_avail, reason="Prescient (optional dependency) not available"
