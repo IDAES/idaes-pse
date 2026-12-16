@@ -17,14 +17,16 @@ import re
 import pytest
 
 import pyomo.environ as pyo
+from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 
 import idaes.models.properties.general_helmholtz.helmholtz_state as hstate
 from idaes.models.properties.general_helmholtz import (
     HelmholtzParameterBlock,
     AmountBasis,
+    PhaseType,
     StateVars,
 )
-from idaes.core import FlowsheetBlock
+from idaes.core import ControlVolume0DBlock, FlowsheetBlock, MaterialFlowBasis
 
 
 @pytest.mark.unit
@@ -231,3 +233,71 @@ def test_misc_methods():
     assert "P" in m.fs.sb_mass.define_display_vars()
     assert "Vapor Fraction" in m.fs.sb_mass.define_display_vars()
     assert "Mass Enthalpy" in m.fs.sb_mass.define_display_vars()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "basis, flow_basis, amount",
+    [
+        (AmountBasis.MOLE, MaterialFlowBasis.molar, pyo.units.mol),
+        (AmountBasis.MASS, MaterialFlowBasis.mass, pyo.units.kg),
+    ],
+)
+def test_material_flow_basis(basis, flow_basis, amount):
+    m = pyo.ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=False)
+    m.fs.water = HelmholtzParameterBlock(
+        pure_component="h2o",
+        amount_basis=basis,
+        state_vars=StateVars.PH,
+        phase_presentation=PhaseType.LG,
+    )
+    m.fs.cv = cv = ControlVolume0DBlock(property_package=m.fs.water, has_holdup=True)
+    cv.add_geometry()
+    cv.add_state_blocks(has_phase_equilibrium=False)
+    cv.add_total_component_balances(has_mass_transfer=True)
+
+    state = cv.properties_out[0]
+    assert state.get_material_flow_basis() == flow_basis
+    for phase in state.phase_list:
+        assert_units_equivalent(
+            state.get_material_flow_terms(phase, "h2o"), amount / pyo.units.s
+        )
+        assert_units_equivalent(
+            state.get_material_density_terms(phase, "h2o"), amount / pyo.units.m**3
+        )
+    assert_units_consistent(cv.material_holdup_calculation)
+    assert_units_consistent(cv.material_balances)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("basis", [AmountBasis.MOLE, AmountBasis.MASS])
+@pytest.mark.parametrize(
+    "presentation, expected_flows",
+    [(PhaseType.LG, {"Liq": 3, "Vap": 1}), (PhaseType.MIX, {"Mix": 4})],
+)
+def test_pure_component_phase_composition(basis, presentation, expected_flows):
+    m = pyo.ConcreteModel()
+    m.params = HelmholtzParameterBlock(
+        pure_component="h2o",
+        amount_basis=basis,
+        state_vars=StateVars.TPX,
+        phase_presentation=presentation,
+    )
+    m.sb = m.params.build_state_block([0])
+    state = m.sb[0]
+    state.vapor_frac.set_value(0.25)
+    flow = state.flow_mass if basis == AmountBasis.MASS else state.flow_mol
+    flow.set_value(4)
+
+    for phase, expected in expected_flows.items():
+        assert pyo.value(state.material_flow_terms[phase]) == pytest.approx(expected)
+    for fractions in (state.mole_frac_phase_comp, state.mass_frac_phase_comp):
+        for phase in state.phase_list:
+            total = sum(fractions[phase, j] for j in state.component_list)
+            assert pyo.value(total) == pytest.approx(1)
+        component_flow = sum(
+            state.material_flow_terms[phase] * fractions[phase, "h2o"]
+            for phase in state.phase_list
+        )
+        assert pyo.value(component_flow) == pytest.approx(pyo.value(flow))

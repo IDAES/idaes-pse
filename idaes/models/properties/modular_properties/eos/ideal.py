@@ -198,10 +198,13 @@ class Ideal(EoSBase):
 
     @staticmethod
     def energy_internal_mol_phase(b, p):
-        return sum(
-            b.get_mole_frac(p)[p, j] * b.energy_internal_mol_phase_comp[p, j]
-            for j in b.components_in_phase(p)
-        )
+        pobj = b.params.get_phase(p)
+        if pobj.is_vapor_phase():
+            return b.enth_mol_phase[p] - Ideal.gas_constant(b) * b.temperature
+        elif pobj.is_liquid_phase() or pobj.is_solid_phase():
+            return b.enth_mol_phase[p] - b.pressure * b.vol_mol_phase[p]
+        else:
+            raise PropertyNotSupportedError(_invalid_phase_msg(b.name, p))
 
     @staticmethod
     def energy_internal_mol_phase_comp(b, p, j):

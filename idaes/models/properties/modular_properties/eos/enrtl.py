@@ -620,21 +620,16 @@ class ENRTL(Ideal):
         # Activity coefficient of apparent species
         def rule_log_gamma_pm(b, j):
             cobj = b.params.get_component(j)
+            ln_gamma = getattr(b, pname + "_log_gamma")
 
             if "dissociation_species" in cobj.config:
+                # Weight each ion by its stoichiometric coefficient in the salt.
                 dspec = cobj.config.dissociation_species
-
-                n = 0
-                d = 0
-                for s in dspec:
-                    dobj = b.params.get_component(s)
-                    ln_g = getattr(b, pname + "_log_gamma")[s]
-                    n += abs(dobj.config.charge) * ln_g
-                    d += abs(dobj.config.charge)
-
-                return n / d
+                return sum(nu * ln_gamma[s] for s, nu in dspec.items()) / sum(
+                    dspec.values()
+                )
             else:
-                return getattr(b, pname + "_log_gamma")[j]
+                return ln_gamma[j]
 
         b.add_component(
             pname + "_log_gamma_appr",

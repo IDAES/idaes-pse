@@ -16,6 +16,8 @@ Tests for eNRTL methods
 Author: Andrew Lee
 """
 
+from copy import deepcopy
+
 import pytest
 
 from pyomo.environ import (
@@ -33,6 +35,13 @@ from pyomo.util.check_units import assert_units_equivalent
 from idaes.core import AqueousPhase, Solvent, Solute, Apparent, Anion, Cation
 from idaes.core.util.constants import Constants
 from idaes.models.properties.modular_properties.eos.enrtl import ENRTL
+from idaes.models.properties.modular_properties.eos.enrtl_reference_states import (
+    Symmetric,
+    Unsymmetric,
+)
+from idaes.models.properties.modular_properties.examples.enrtl_H2O_NaCl_KCl import (
+    configuration as aqueous_config,
+)
 from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterBlock,
     StateIndex,
@@ -90,6 +99,34 @@ configuration = {
     "pressure_ref": 1e5,
     "temperature_ref": 300,
 }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("state_components", [StateIndex.true, StateIndex.apparent])
+@pytest.mark.parametrize("property_basis", ["true", "apparent"])
+def test_internal_energy_identity(state_components, property_basis):
+    def enthalpy(b, j, T):
+        return 1000 * pyunits.J / pyunits.mol
+
+    config = deepcopy(configuration)
+    config["state_components"] = state_components
+    config["phases"]["Liq"]["equation_of_state_options"] = {
+        "property_basis": property_basis
+    }
+    for component in config["components"].values():
+        component["enth_mol_liq_comp"] = enthalpy
+        if component["type"] is Apparent:
+            component["dens_mol_liq_comp"] = dummy_method
+
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**config)
+    m.props = m.params.build_state_block([1], defined_state=True)
+    b = m.props[1]
+    b.temperature.set_value(320)
+    b.pressure.set_value(2e5)
+    assert value(
+        b.enth_mol_phase["Liq"] - b.energy_internal_mol_phase["Liq"]
+    ) == pytest.approx(value(b.pressure / b.dens_mol_phase["Liq"]))
 
 
 class TestParameters(object):
@@ -1052,6 +1089,71 @@ class TestStateBlockSymmetric(object):
         assert ("Cl-", "OH-") not in model.state[1].Liq_tau
         assert ("OH-", "Cl-") not in model.state[1].Liq_tau
         assert ("OH-", "OH-") not in model.state[1].Liq_tau
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("reference_state", [Symmetric, Unsymmetric])
+@pytest.mark.parametrize(
+    "salt, cation, anion, z_c, z_a, nu_c, nu_a",
+    [
+        ("CaCl2", "Ca2+", "Cl-", 2, -1, 1, 2),
+        ("Na2SO4", "Na+", "SO4_2-", 1, -2, 2, 1),
+        ("NaCl", "Na+", "Cl-", 1, -1, 1, 1),
+    ],
+)
+def test_mean_ionic_activity_coefficient(
+    reference_state, salt, cation, anion, z_c, z_a, nu_c, nu_a
+):
+    pair = f"{cation}, {anion}"
+    config = {
+        **aqueous_config,
+        "components": {
+            "H2O": aqueous_config["components"]["H2O"],
+            salt: {
+                "type": Apparent,
+                "dissociation_species": {cation: nu_c, anion: nu_a},
+            },
+            cation: {"type": Cation, "charge": z_c},
+            anion: {"type": Anion, "charge": z_a},
+        },
+        "phases": {
+            "Liq": {
+                **aqueous_config["phases"]["Liq"],
+                "equation_of_state_options": {"reference_state": reference_state},
+            }
+        },
+        "state_components": StateIndex.apparent,
+        "parameter_data": {"Liq_tau": {("H2O", pair): 4, (pair, "H2O"): -2}},
+    }
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**config)
+    m.state = m.params.build_state_block([1], defined_state=True)
+    state = m.state[1]
+    state.temperature.set_value(300)
+    state.pressure.set_value(1e5)
+
+    # Dissolve 3 mol of salt in 91 mol of water.
+    state.mole_frac_phase_comp_apparent["Liq", "H2O"].set_value(91 / 94)
+    state.mole_frac_phase_comp_apparent["Liq", salt].set_value(3 / 94)
+    nu = nu_c + nu_a
+    total = 91 + 3 * nu
+    state.mole_frac_phase_comp_true["Liq", "H2O"].set_value(91 / total)
+    state.mole_frac_phase_comp_true["Liq", cation].set_value(3 * nu_c / total)
+    state.mole_frac_phase_comp_true["Liq", anion].set_value(3 * nu_a / total)
+
+    gamma_c = value(state.act_coeff_phase_comp_true["Liq", cation])
+    gamma_a = value(state.act_coeff_phase_comp_true["Liq", anion])
+    product = gamma_c**nu_c * gamma_a**nu_a
+    gamma_pm = value(state.act_coeff_phase_comp["Liq", salt])
+    assert gamma_pm**nu == pytest.approx(product)
+    assert value(state.Liq_log_gamma_appr[salt]) == pytest.approx(log(product) / nu)
+    assert value(ENRTL.act_coeff_phase_comp_appr(state, "Liq", salt)) == pytest.approx(
+        gamma_pm
+    )
+    assert value(ENRTL.act_phase_comp_appr(state, "Liq", salt)) == pytest.approx(
+        3 / 94 * gamma_pm
+    )
+    assert value(state.act_phase_comp["Liq", salt]) == pytest.approx(3 / 94 * gamma_pm)
 
 
 class TestProperties(object):

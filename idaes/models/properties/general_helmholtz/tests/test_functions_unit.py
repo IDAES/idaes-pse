@@ -14,6 +14,7 @@
 import pytest
 
 import pyomo.environ as pyo
+from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 
 from idaes.models.properties.general_helmholtz import (
     HelmholtzParameterBlock,
@@ -719,10 +720,10 @@ def test_expression_writer_mass():
         )
     )
 
-    assert pytest.approx(0.19022335, rel=1e-4) == pyo.value(
+    assert pytest.approx(0.01930153, rel=1e-4) == pyo.value(
         pyo.units.convert(
             te.x(
-                s=549.9 * 1000 * pyo.units.J / pyo.units.kg,
+                s=549.9 * pyo.units.J / pyo.units.kg / pyo.units.K,
                 p=3.5368 * 1000 * pyo.units.Pa,
             ),
             pyo.units.dimensionless,
@@ -1825,3 +1826,27 @@ def test_HelmholtzEoSInitializer():
 
     assert init.initialize(m.b) == InitializationStatus.Ok
     assert init.summary[m.b]["status"] == InitializationStatus.Ok
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(not available(), reason="General Helmholtz not available")
+@pytest.mark.parametrize("basis", [AmountBasis.MOLE, AmountBasis.MASS])
+@pytest.mark.parametrize("quality", [0.25, 0.5])
+@pytest.mark.parametrize("prop", ["s", "u"])
+def test_vapor_quality_from_saturation_properties(basis, quality, prop):
+    m = pyo.ConcreteModel()
+    m.hparam = HelmholtzParameterBlock(pure_component="h2o", amount_basis=basis)
+    te = HelmholtzThermoExpressions(m, m.hparam)
+    p = 100000 * pyo.units.Pa
+    if prop == "s":
+        liquid, vapor = te.s_liq_sat(p=p), te.s_vap_sat(p=p)
+    else:
+        liquid, vapor = te.u_liq_sat(p=p), te.u_vap_sat(p=p)
+    mixture = (1 - quality) * liquid + quality * vapor
+    if prop == "s" and basis == AmountBasis.MOLE and quality == 0.5:
+        assert pyo.value(mixture) == pytest.approx(78.02059)
+
+    x = te.x(p=p, **{prop: mixture})
+    assert pyo.value(x) == pytest.approx(quality)
+    assert_units_consistent(x)
+    assert_units_equivalent(x, pyo.units.dimensionless)
