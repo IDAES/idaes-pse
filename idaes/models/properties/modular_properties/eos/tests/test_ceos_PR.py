@@ -44,6 +44,8 @@ from idaes.models.properties.modular_properties.base.generic_property import (
     GenericParameterData,
     ModularPropertiesInitializer,
 )
+from idaes.models.properties.modular_properties.examples.BT_PR import configuration
+from idaes.models.properties.modular_properties.pure import RPP4
 from idaes.core.util.exceptions import (
     BurntToast,
     PropertyNotSupportedError,
@@ -835,6 +837,56 @@ def test_dens_mol_phase(m):
     assert value(Cubic.dens_mol_phase(m.props[1], "Liq")) == pytest.approx(
         41.157, rel=1e-3
     )
+
+
+@pytest.mark.skipif(not cubic_roots_available(), reason="Cubic functions not available")
+@pytest.mark.unit
+@pytest.mark.parametrize("phase", ["Liq", "Vap"])
+def test_speed_sound_phase(phase):
+    config = deepcopy(configuration)
+    for component in config["components"].values():
+        component["cp_mol_ig_comp"] = RPP4
+
+    m = ConcreteModel()
+    m.params = GenericParameterBlock(**config)
+    m.props = m.params.build_state_block([1], defined_state=True)
+    state = m.props[1]
+    state.temperature.set_value(375)
+    state.pressure.set_value(101325)
+    for p, x in (("Liq", 0.2), ("Vap", 0.8)):
+        state.mole_frac_phase_comp[p, "benzene"].set_value(x)
+        state.mole_frac_phase_comp[p, "toluene"].set_value(1 - x)
+
+    # Differentiate the Peng-Robinson pressure at fixed phase composition.
+    mw = value(state.mw_phase[phase])
+    a = value(state.PR_am[phase])
+    b = value(state.PR_bm[phase])
+    rt = value(const.gas_constant * state.temperature)
+
+    def pressure(density):
+        v = mw / density
+        return rt / (v - b) - a / (v**2 + 2 * b * v - b**2)
+
+    rho = value(state.dens_mass_phase[phase])
+    step = 1e-5 * rho
+    dp_drho = (pressure(rho + step) - pressure(rho - step)) / (2 * step)
+
+    isothermal = state.isothermal_speed_sound_phase[phase]
+    isentropic = state.isentropic_speed_sound_phase[phase]
+    assert_units_consistent(isothermal)
+    assert_units_consistent(isentropic)
+
+    # Vary only the phase amounts, without performing an equilibrium flash.
+    state.phase_frac["Vap"].set_value(0.2)
+    state.phase_frac["Liq"].set_value(0.8)
+    ct = value(isothermal)
+    cs = value(isentropic)
+    state.phase_frac["Vap"].set_value(0.8)
+    state.phase_frac["Liq"].set_value(0.2)
+    assert value(isothermal) == pytest.approx(ct)
+    assert value(isentropic) == pytest.approx(cs)
+    assert ct**2 == pytest.approx(dp_drho)
+    assert ct == pytest.approx(dp_drho**0.5)
 
 
 @pytest.mark.skipif(not cubic_roots_available(), reason="Cubic functions not available")

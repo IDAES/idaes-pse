@@ -887,7 +887,7 @@ class Cubic(EoSBase):
         am = getattr(blk, cname + "_am")[p]
         bm = getattr(blk, cname + "_bm")[p]
         V = 1 / blk.dens_mol_phase[p]
-        mw = blk.mw
+        mw = blk.mw_phase[p]
         rho = blk.dens_mass_phase[p]
 
         EoS_u = EoS_param[pobj._cubic_type]["u"]
