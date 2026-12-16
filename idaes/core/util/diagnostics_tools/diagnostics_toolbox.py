@@ -636,7 +636,10 @@ class DiagnosticsToolbox:
 
         lrs = []
         for k, v in lrdict.items():
-            lrs.append(f"{k.name}: {v:.5E}")
+            if v is None:
+                lrs.append(f"{k.name}: None")
+            else:
+                lrs.append(f"{k.name}: {v:.5E}")
 
         write_report_section(
             stream=stream,

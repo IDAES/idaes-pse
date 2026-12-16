@@ -307,6 +307,26 @@ The following constraint(s) have large residuals (>1.0E-05):
 
         assert stream.getvalue() == expected
 
+    @pytest.mark.unit
+    def test_display_constraints_with_large_residuals_undefined(self):
+        m = ConcreteModel()
+        m.x = Var(initialize=0)
+        m.c = Constraint(expr=1 / m.x == 1)
+
+        dt = DiagnosticsToolbox(model=m)
+        stream = StringIO()
+        dt.display_constraints_with_large_residuals(stream)
+
+        expected = """====================================================================================
+The following constraint(s) have large residuals (>1.0E-05):
+
+    c: None
+
+====================================================================================
+"""
+
+        assert stream.getvalue() == expected
+
     @pytest.mark.component
     def test_get_dulmage_mendelsohn_partition(self, model):
         # Clone model so we can add some singularities
