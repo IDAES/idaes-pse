@@ -20,7 +20,9 @@ Methods for calculating equilibrium constants
 # TODO: Look into protected access issues
 # pylint: disable=protected-access
 
+from pyomo.core.base.units_container import InconsistentUnitsError
 from pyomo.environ import exp, log, Var, units as pyunits, value
+from pyomo.util.check_units import check_units_equivalent
 
 from idaes.models.properties.modular_properties.base.utility import ConcentrationForm
 from idaes.core.util.misc import set_param_from_config
@@ -144,6 +146,19 @@ class ConstantKeq:
         return 1 / value(rblock.k_eq_ref)
 
 
+def _molar_heat_of_reaction(rblock, method, dh_rxn):
+    units = rblock.parent_block().get_metadata().derived_units
+    if check_units_equivalent(dh_rxn, units.ENERGY_MOLE):
+        return dh_rxn
+    try:
+        return pyunits.convert(dh_rxn, to_units=units.ENERGY_MOLE)
+    except InconsistentUnitsError as err:
+        raise ConfigurationError(
+            f"{rblock.name} {method.__name__} requires a molar heat of reaction "
+            f"(energy per mole), received {pyunits.get_units(dh_rxn)}."
+        ) from err
+
+
 # -----------------------------------------------------------------------------
 # van't Hoff equation (constant dh_rxn)
 class van_t_hoff:
@@ -235,7 +250,7 @@ class van_t_hoff:
             l_keq_ref = log(rblock.k_eq_ref / k_units)
 
         return (b.log_k_eq[r_idx] - l_keq_ref) == (
-            -b.dh_rxn[r_idx]
+            -_molar_heat_of_reaction(rblock, van_t_hoff, b.dh_rxn[r_idx])
             / pyunits.convert(c.gas_constant, to_units=units.GAS_CONSTANT)
             * (1 / T - 1 / rblock.T_eq_ref)
         )
@@ -334,9 +349,8 @@ class gibbs_energy:
         units = rblock.parent_block().get_metadata().derived_units
         R = pyunits.convert(c.gas_constant, to_units=units.GAS_CONSTANT)
 
-        return b.log_k_eq[r_idx] == (
-            (-rblock.dh_rxn_ref / (R * T)) + (rblock.ds_rxn_ref / R)
-        )
+        dh_rxn = _molar_heat_of_reaction(rblock, gibbs_energy, rblock.dh_rxn_ref)
+        return b.log_k_eq[r_idx] == (-dh_rxn / (R * T)) + (rblock.ds_rxn_ref / R)
 
     @staticmethod
     def calculate_scaling_factors(b, rblock):

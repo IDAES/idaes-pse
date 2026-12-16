@@ -14,11 +14,22 @@
 Tests for rate forms
 """
 
+from copy import deepcopy
+from math import log as ln
+
 import pytest
 
 from pyomo.environ import ConcreteModel, log, Var, units as pyunits, value
-from pyomo.util.check_units import assert_units_equivalent
+from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
+from pyomo.util.calc_var_value import calculate_variable_from_constraint
 
+from idaes.models.properties.modular_properties.base.generic_property import (
+    GenericParameterBlock,
+)
+from idaes.models.properties.modular_properties.examples.reactions.reaction_example import (
+    rxn_configuration,
+    thermo_configuration,
+)
 from idaes.models.properties.modular_properties.base.generic_reaction import (
     GenericReactionParameterBlock,
     ConcentrationForm,
@@ -789,3 +800,81 @@ class TestGibbsEnergy(object):
                 model.rparams.reaction_r1,
                 model.rparams.config.equilibrium_reactions["r1"],
             )
+
+
+def _reaction_model(method, basis, heat_method=constant_dh_rxn):
+    config = deepcopy(rxn_configuration)
+    rate = config["rate_reactions"]["R1"]["parameter_data"]
+    equil = config["equilibrium_reactions"]["R2"]
+    equil["equilibrium_constant"] = method
+    equil["heat_of_reaction"] = heat_method
+    data = equil["parameter_data"]
+    if basis == MaterialFlowBasis.mass:
+        rate["dh_rxn_ref"] = (-10000, pyunits.J / pyunits.kg)
+        rate["arrhenius_const"] = (1, pyunits.kg / pyunits.m**3 / pyunits.s)
+        data["dh_rxn_ref"] = (-20000, pyunits.J / pyunits.kg)
+    if method is gibbs_energy:
+        del data["k_eq_ref"]
+        data["ds_rxn_ref"] = (10, pyunits.J / pyunits.mol / pyunits.K)
+
+    m = ConcreteModel()
+    m.props = GenericParameterBlock(**thermo_configuration)
+    m.state = m.props.build_state_block([1])
+    m.params = GenericReactionParameterBlock(
+        property_package=m.props, reaction_basis=basis, **config
+    )
+    m.rxn = m.params.build_reaction_block([1], state_block=m.state)
+    return m
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("method", [van_t_hoff, gibbs_energy])
+def test_mass_heat_rejected(method):
+    with pytest.raises(
+        ConfigurationError,
+        match=f"R2.*{method.__name__} requires a molar heat of reaction",
+    ):
+        _reaction_model(method, MaterialFlowBasis.mass)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("method", [van_t_hoff, gibbs_energy])
+def test_molar_heat_at_reference_temperature(method):
+    m = _reaction_model(method, MaterialFlowBasis.molar)
+    m.state[1].temperature.set_value(350)
+    b = m.rxn[1]
+    calculate_variable_from_constraint(b.log_k_eq["R2"], b.log_k_eq_constraint["R2"])
+    assert_units_consistent(b)
+    if method is van_t_hoff:
+        assert value(b.k_eq["R2"]) == pytest.approx(100)
+    else:
+        assert value(b.log_k_eq["R2"]) == pytest.approx(
+            (20000 / 350 + 10) / value(c.gas_constant)
+        )
+
+
+@pytest.mark.unit
+def test_mass_basis_constant_keq():
+    m = _reaction_model(ConstantKeq, MaterialFlowBasis.mass)
+    assert value(m.rxn[1].k_eq["R2"]) == pytest.approx(100)
+    assert_units_equivalent(
+        m.rxn[1].reaction_rate["R1"], pyunits.kg / pyunits.m**3 / pyunits.s
+    )
+    assert_units_consistent(m.rxn[1])
+
+
+@pytest.mark.unit
+def test_mass_basis_molar_heat():
+    class MolarHeat:
+        @staticmethod
+        def return_expression(b, rblock, r_idx, T):
+            return -20 * pyunits.kJ / pyunits.mol
+
+    m = _reaction_model(van_t_hoff, MaterialFlowBasis.mass, MolarHeat)
+    m.state[1].temperature.set_value(300)
+    b = m.rxn[1]
+    calculate_variable_from_constraint(b.log_k_eq["R2"], b.log_k_eq_constraint["R2"])
+    assert_units_consistent(b)
+    assert value(b.log_k_eq["R2"]) == pytest.approx(
+        ln(100) + 20000 / value(c.gas_constant) * (1 / 300 - 1 / 350)
+    )
