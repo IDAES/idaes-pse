@@ -169,7 +169,7 @@ def test_capacity_limits_with_float():
 
     @m.Block(m.set_time)
     def op_blk(b, _):
-        b.power = pyo.Var(within=pyo.NonNegativeReals)
+        b.power = pyo.Var(bounds=(0, None))
         b.op_mode = pyo.Var(within=pyo.Binary)
 
     m.cap_limits = pyo.Block()
@@ -213,7 +213,7 @@ def test_capacity_limits_with_var():
 
     @m.Block(m.set_time)
     def op_blk(b, _):
-        b.power = pyo.Var(within=pyo.NonNegativeReals)
+        b.power = pyo.Var(bounds=(0, None))
         b.op_mode = pyo.Var(within=pyo.Binary)
 
     m.cap_limits = pyo.Block()
@@ -250,7 +250,7 @@ def test_ramping_limits():
 
     @m.Block(m.set_time)
     def op_blk(b, _):
-        b.power = pyo.Var(within=pyo.NonNegativeReals)
+        b.power = pyo.Var(bounds=(0, None))
         b.op_mode = pyo.Var(within=pyo.Binary)
         b.startup = pyo.Var(within=pyo.Binary)
         b.shutdown = pyo.Var(within=pyo.Binary)

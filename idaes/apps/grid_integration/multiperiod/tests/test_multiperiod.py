@@ -32,8 +32,8 @@ def build_flowsheet(m=None, a=None, b=None):
 
     m.fs = FlowsheetBlock(dynamic=False)
 
-    m.fs.x = pyo.Var(within=pyo.NonNegativeReals)
-    m.fs.y = pyo.Var(within=pyo.NonNegativeReals)
+    m.fs.x = pyo.Var(bounds=(0, None))
+    m.fs.y = pyo.Var(bounds=(0, None))
     m.fs.con1 = pyo.Constraint(expr=m.fs.x + m.fs.y == 1)
 
     return m

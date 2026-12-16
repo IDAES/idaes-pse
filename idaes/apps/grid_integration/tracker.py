@@ -176,10 +176,10 @@ class Tracker:
         """
 
         self.model.power_underdelivered = pyo.Var(
-            self.time_set, initialize=0, within=pyo.NonNegativeReals
+            self.time_set, initialize=0, bounds=(0, None)
         )
         self.model.power_overdelivered = pyo.Var(
-            self.time_set, initialize=0, within=pyo.NonNegativeReals
+            self.time_set, initialize=0, bounds=(0, None)
         )
 
         return

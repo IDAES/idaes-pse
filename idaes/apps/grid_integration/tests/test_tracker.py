@@ -12,6 +12,11 @@
 #################################################################################
 import pytest
 import pyomo.environ as pyo
+from idaes.apps.grid_integration.examples.thermal_generator import ThermalGenerator
+from idaes.apps.grid_integration.examples.utils import (
+    rts_gmlc_generator_dataframe,
+    rts_gmlc_bus_dataframe,
+)
 from idaes.apps.grid_integration.tracker import Tracker
 from idaes.apps.grid_integration.tests.util import ExampleModel, testing_model_data
 
@@ -154,6 +159,30 @@ def tracker_object():
         solver=solver,
     )
     return tracker_object
+
+
+@pytest.mark.unit
+def test_thermal_tracker_power_bounds():
+    generator = ThermalGenerator(
+        rts_gmlc_generator_dataframe, rts_gmlc_bus_dataframe, generator="10_STEAM"
+    )
+    tracker = Tracker(
+        tracking_model_object=generator,
+        tracking_horizon=4,
+        n_tracking_hour=1,
+        solver=pyo.SolverFactory("cbc"),
+    )
+    m = tracker.model
+    for var in (
+        m.power_underdelivered[0],
+        m.power_overdelivered[0],
+        m.fs.P_T[0],
+        m.fs.power_segment[0, 1],
+    ):
+        assert var.domain is pyo.Reals
+        assert var.lb == 0
+        var.setlb(-1)
+        assert var.lb == -1
 
 
 @pytest.mark.component

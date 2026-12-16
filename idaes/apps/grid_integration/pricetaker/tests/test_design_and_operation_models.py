@@ -12,7 +12,7 @@
 #################################################################################
 
 import pytest
-from pyomo.environ import ConcreteModel, Constraint, Expression, Param, Var
+from pyomo.environ import ConcreteModel, Constraint, Expression, Param, Reals, Var
 
 # pylint: disable = no-name-in-module,
 from idaes.apps.grid_integration.pricetaker.design_and_operation_models import (
@@ -275,6 +275,9 @@ def test_design_model_with_variable_design():
     assert isinstance(blk.d1.power, Var)
     assert blk.d1.power.lb == 0
     assert blk.d1.power.ub == 650
+    assert blk.d1.power.domain is Reals
+    blk.d1.power.setlb(-1)
+    assert blk.d1.power.lb == -1
 
     assert isinstance(blk.d1.design_lb_constraint, Constraint)
     assert isinstance(blk.d1.design_ub_constraint, Constraint)
@@ -465,6 +468,25 @@ def test_is_valid_data_type_for_storage_model():
         str(_is_valid_data_type_for_storage_model(m.blk.x[1] + m.blk.x[2] + m.blk.x[3]))
         == "blk.x[1] + blk.x[2] + blk.x[3]"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("options", [{}, {"min_holdup": -2}])
+def test_storage_model_bounds(options):
+    m = ConcreteModel()
+    m.sb = StorageModel(
+        max_holdup=100, max_charge_rate=10, max_discharge_rate=20, **options
+    )
+    for var, upper in (
+        (m.sb.initial_holdup, 100),
+        (m.sb.final_holdup, 100),
+        (m.sb.charge_rate, 10),
+        (m.sb.discharge_rate, 20),
+    ):
+        assert var.domain is Reals
+        assert var.bounds == (0, upper)
+        var.setlb(-1)
+        assert var.lb == -1
 
 
 @pytest.mark.unit
