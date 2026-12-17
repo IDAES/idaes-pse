@@ -14,13 +14,19 @@
 Test for functions to save/load Pyomo model state to a dict or json
 """
 
+import json
 import unittest
 import os
 from tempfile import mkdtemp
 
+import numpy as np
 from pyomo.environ import *
 from idaes.core.util import to_json, from_json, StoreSpec
-from idaes.core.util.model_serializer import _only_fixed
+from idaes.core.util.model_serializer import (
+    _can_serialize,
+    _only_fixed,
+    component_data_from_dict,
+)
 import shutil
 import pytest
 
@@ -584,6 +590,88 @@ class TestModelSerialize(unittest.TestCase):
         from_json(model, sd=d)
         assert value(model.b[1].x[3, 3]) == 1
         assert value(model.b[2].x[3, 3]) == 3
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "original, expected",
+    [
+        (np.int32(7), 7),
+        (np.float32(1.25), 1.25),
+        (np.bool_(True), True),
+        (np.array([[1, 2], [3, 4]]), [[1, 2], [3, 4]]),
+    ],
+)
+def test_numpy_round_trip(original, expected):
+    model = ConcreteModel()
+    model.p = Param(mutable=True, within=Any, initialize=original)
+    assert _can_serialize(original)
+    saved = to_json(model, return_json_string=True)
+    model.p.set_value(None)
+    from_json(model, s=saved)
+    assert type(model.p.value) is type(expected)
+    assert model.p.value == expected
+
+
+@pytest.mark.unit
+def test_custom_encoder():
+    class CustomEncoder(json.JSONEncoder):
+        def default(self, o):
+            return "custom"
+
+    obj = object()
+    assert not _can_serialize(obj)
+    options = {"cls": CustomEncoder}
+    saved = to_json(
+        ConcreteModel(), metadata={"obj": obj}, return_json_string=True, dump_kw=options
+    )
+    assert json.loads(saved)["__metadata__"]["other"]["obj"] == "custom"
+    assert options == {"cls": CustomEncoder}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "path, expected_first",
+    [
+        (("active",), 1),
+        (("data", "None", "active"), 1),
+        (("data", "None", "__pyomo_components__", "x"), 0),
+        (("data", "None", "__pyomo_components__", "x", "data", "1"), 0),
+        (("data", "None", "__pyomo_components__", "x", "data", "1", "fixed"), 1),
+    ],
+)
+def test_ignore_missing(path, expected_first):
+    model = ConcreteModel(name="model")
+    model.x = Var([1, 2], initialize={1: 1, 2: 2})
+    model.y = Var(initialize=3)
+    saved = to_json(model, return_dict=True)
+    entry = saved["model"]
+    for key in path[:-1]:
+        entry = entry[key]
+    del entry[path[-1]]
+
+    model.x[1].set_value(0)
+    model.x[2].set_value(0)
+    model.y.set_value(0)
+    from_json(model, sd=saved, wts=StoreSpec(ignore_missing=True))
+    assert model.x[1].value == expected_first
+    assert model.x[2].value == (0 if path[-1] == "x" else 2)
+    assert model.y.value == 3
+
+    with pytest.raises(KeyError) as exc:
+        from_json(model, sd=saved, wts=StoreSpec(ignore_missing=False))
+    assert exc.value.args == (path[-1],)
+
+
+@pytest.mark.unit
+def test_component_data_ignore_missing():
+    model = ConcreteModel()
+    model.x = Var(initialize=0)
+    saved = {"value": 4}
+    component_data_from_dict(saved, model.x, StoreSpec(ignore_missing=True))
+    assert model.x.value == 4
+    with pytest.raises(KeyError, match="fixed"):
+        component_data_from_dict(saved, model.x, StoreSpec(ignore_missing=False))
 
 
 if __name__ == "__main__":

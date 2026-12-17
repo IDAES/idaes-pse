@@ -31,7 +31,7 @@ from pyomo.environ import (
 )
 from pyomo.util.check_units import assert_units_consistent, assert_units_equivalent
 from pyomo.dae import ContinuousSet, DerivativeVar
-from pyomo.common.config import ConfigBlock
+from pyomo.common.config import ConfigBlock, ConfigValue
 from pyomo.core.base.constraint import ConstraintData
 from idaes.core import (
     ControlVolume1DBlock,
@@ -3322,6 +3322,51 @@ def test_add_total_enthalpy_balances_dh_rxn_no_extents():
 
     with pytest.raises(ConfigurationError):
         m.fs.cv.add_total_enthalpy_balances(has_heat_of_reaction=True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("has_heat_of_reaction", [True, False])
+@pytest.mark.parametrize("include_formation", [True, False])
+def test_add_total_enthalpy_balances_formation_enthalpy(
+    caplog, has_heat_of_reaction, include_formation
+):
+    m = ConcreteModel()
+    m.fs = Flowsheet(dynamic=False)
+    m.fs.pp = PhysicalParameterTestBlock()
+    m.fs.pp.config.declare(
+        "include_enthalpy_of_formation", ConfigValue(default=include_formation)
+    )
+    m.fs.rp = ReactionParameterTestBlock(property_package=m.fs.pp)
+
+    m.fs.cv = ControlVolume1DBlock(
+        property_package=m.fs.pp,
+        reaction_package=m.fs.rp,
+        transformation_method="dae.finite_difference",
+        transformation_scheme="BACKWARD",
+        finite_elements=10,
+    )
+
+    m.fs.cv.add_geometry()
+    m.fs.cv.add_state_blocks(has_phase_equilibrium=False)
+    m.fs.cv.add_reaction_blocks(has_equilibrium=False)
+    m.fs.cv.add_phase_component_balances(has_rate_reactions=True)
+
+    m.fs.cv.add_total_enthalpy_balances(has_heat_of_reaction=has_heat_of_reaction)
+    assert isinstance(m.fs.cv.enthalpy_balances, Constraint)
+    assert hasattr(m.fs.cv, "heat_of_reaction") is has_heat_of_reaction
+    warnings = [
+        record.message
+        for record in caplog.records
+        if record.levelname == "WARNING" and "double counts" in record.message
+    ]
+    if has_heat_of_reaction and include_formation:
+        assert warnings == [
+            "fs.cv has_heat_of_reaction=True with include_enthalpy_of_formation=True "
+            "double counts the heat of reaction. Set either has_heat_of_reaction=False "
+            "or include_enthalpy_of_formation=False."
+        ]
+    else:
+        assert not warnings
 
 
 @pytest.mark.unit

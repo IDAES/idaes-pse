@@ -142,7 +142,7 @@ reference it here.""",
             domain=ListOf(float),
             description="Set of points for initializing time domain",
             doc="""Set of points for initializing time domain. This should be a
-list of floating point numbers,
+list of floating point numbers. Cannot be specified together with time.
 **default** - [0].""",
         ),
     )
@@ -186,6 +186,15 @@ within this flowsheet if not otherwise specified,
         super(FlowsheetBlockData, self).build()
 
         self._time_units = None
+
+        # Check the original options before _setup_dynamics populates config.time.
+        if (
+            self.config.time is not None
+            and self.config.get("time_set") in self.config.user_values()
+        ):
+            raise ConfigurationError(
+                f"{self.name} - time and time_set cannot both be specified."
+            )
 
         # Set up dynamic flag and time domain
         self._setup_dynamics()
@@ -283,7 +292,7 @@ within this flowsheet if not otherwise specified,
         """
         Calls stream_table method and returns result
         """
-        return self.stream_table(time_point)
+        return self.stream_table(time_point=time_point)
 
     def _setup_dynamics(self):
         # Look for parent flowsheet

@@ -13,9 +13,11 @@
 import pprint
 import time
 
+import pyomo.environ as pyo
+from pyomo.network import Port
 import pytest
 from pytest import approx
-from .. import runner
+from .. import runner, runner_actions
 from ..runner_actions import Timer, UnitDofChecker, MermaidDiagram
 from . import flash_flowsheet
 
@@ -86,6 +88,52 @@ def test_timer_runner():
         for name, t in r["steps"].items():
             # assert name == f"step{i + 1}"
             assert t == approx(0.1, abs=eps)
+
+
+@pytest.fixture
+def port_model():
+    m = pyo.ConcreteModel()
+    m.flow = pyo.Var([1, 2], initialize=1)
+    m.feed = pyo.Var(initialize=1)
+    m.product = pyo.Var(initialize=3)
+    m.balance = pyo.Constraint(expr=m.product == sum(m.flow.values()) + m.feed)
+    m.inlet = Port()
+    m.inlet.add(m.flow)
+    m.recycle = Port()
+    m.recycle.add(m.flow[2])
+    m.recycle.add(m.feed)
+    return m
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("fixed", [(), (0,), (0, 1, 2)])
+def test_unit_dof_port_state(port_model, fixed):
+    m = port_model
+    inputs = [m.flow[1], m.flow[2], m.feed]
+    for i in fixed:
+        inputs[i].fix()
+
+    assert UnitDofChecker._get_dof(m, fix_inlets=False) == len(inputs) - len(fixed)
+    assert UnitDofChecker._get_dof(m) == 0
+    assert [i for i, var in enumerate(inputs) if var.fixed] == list(fixed)
+    assert not m.product.fixed
+
+
+@pytest.mark.unit
+def test_unit_dof_port_state_on_error(port_model, monkeypatch):
+    m = port_model
+    m.flow[1].fix()
+
+    def fail_dof(block):
+        assert block.inlet.is_fixed() and block.recycle.is_fixed()
+        raise RuntimeError("DoF calculation failed")
+
+    monkeypatch.setattr(runner_actions, "degrees_of_freedom", fail_dof)
+    with pytest.raises(RuntimeError, match="DoF calculation failed"):
+        UnitDofChecker._get_dof(m)
+    assert m.flow[1].fixed
+    assert not m.flow[2].fixed
+    assert not m.feed.fixed
 
 
 @pytest.mark.unit

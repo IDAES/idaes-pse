@@ -348,26 +348,25 @@ class UnitDofChecker(Action):
 
     @staticmethod
     def _get_dof(block, fix_inlets: bool = True):
-        if fix_inlets:
-            inlets = [
-                c
-                for c in block.component_objects(descend_into=False)
-                if isinstance(c, ScalarPort)
-                and (c.name.endswith("inlet") or c.name.endswith("recycle"))
-            ]
-            free_me = []
+        if not fix_inlets:
+            return degrees_of_freedom(block)
+
+        inlets = [
+            c
+            for c in block.component_objects(descend_into=False)
+            if isinstance(c, ScalarPort)
+            and (c.name.endswith("inlet") or c.name.endswith("recycle"))
+        ]
+        temporarily_fixed = []
+        try:
             for inlet in inlets:
-                if not inlet.is_fixed():
-                    inlet.fix()
-                    free_me.append(inlet)
-
-        dof = degrees_of_freedom(block)
-
-        if fix_inlets:
-            for inlet in free_me:
-                inlet.free()
-
-        return dof
+                for var in inlet.iter_vars(expr_vars=True, fixed=False):
+                    var.fix()
+                    temporarily_fixed.append(var)
+            return degrees_of_freedom(block)
+        finally:
+            for var in temporarily_fixed:
+                var.unfix()
 
 
 class CaptureSolverOutput(Action):

@@ -16,6 +16,7 @@ Tests for flowsheet_model.
 Author: Andrew Lee
 """
 
+from unittest.mock import patch
 import pytest
 import re
 
@@ -31,7 +32,7 @@ from idaes.core import (
     useDefault,
 )
 from idaes.core.base import flowsheet_model
-from idaes.core.util.exceptions import DynamicError
+from idaes.core.util.exceptions import ConfigurationError, DynamicError
 from idaes.core.util.testing import PhysicalParameterTestBlock
 
 from idaes.models.unit_models import Heater
@@ -234,7 +235,9 @@ class TestBuild(object):
     def test_ss_external_time(self):
         m = ConcreteModel()
         m.s = Set(initialize=[4, 5])
-        m.fs = FlowsheetBlock(dynamic=False, time=m.s)
+        m.fs = FlowsheetBlock(time=m.s)
+
+        assert m.fs.config.time_set == [0]
 
         assert m.fs.config.dynamic is False
         assert m.fs.config.time is m.s
@@ -272,30 +275,33 @@ class TestBuild(object):
             m.fs = FlowsheetBlock(dynamic=True, time=m.s, time_units=units.s)
 
     @pytest.mark.unit
-    def test_ss_external_time_and_time_set(self):
-        # Should ignore time set
+    @pytest.mark.parametrize("time_set", [[0], [0, 1]])
+    def test_ss_external_time_and_time_set(self, time_set):
         m = ConcreteModel()
         m.s = Set(initialize=[4, 5])
-        m.fs = FlowsheetBlock(dynamic=False, time=m.s, time_set=[1, 2])
-
-        assert m.fs.config.dynamic is False
-        assert m.fs.config.time is m.s
-        assert m.fs.time is m.s
-        assert m.fs.time_units is None
+        with pytest.raises(ConfigurationError, match="time and time_set"):
+            m.fs = FlowsheetBlock(time=m.s, time_set=time_set)
 
     @pytest.mark.unit
     def test_dynamic_external_time_and_time_set(self):
-        # Should ignore time set
         m = ConcreteModel()
         m.s = ContinuousSet(initialize=[4, 5])
-        m.fs = FlowsheetBlock(
-            dynamic=True, time=m.s, time_set=[1, 2], time_units=units.s
-        )
+        with pytest.raises(ConfigurationError, match="time and time_set"):
+            m.fs = FlowsheetBlock(
+                dynamic=True, time=m.s, time_set=[1, 2], time_units=units.s
+            )
 
-        assert m.fs.config.dynamic is True
-        assert m.fs.config.time is m.s
-        assert m.fs.time is m.s
-        assert m.fs.time_units == units.s
+    @pytest.mark.unit
+    def test_dynamic_time_set_repeated_setup(self):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=True, time_set=[0, 1, 2], time_units=units.s)
+        time = m.fs.time
+
+        m.fs._setup_dynamics()
+
+        assert m.fs.time is time
+        assert m.fs.config.time is time
+        assert list(time) == [0, 1, 2]
 
     @pytest.mark.unit
     def test_time_units_ss(self):
@@ -481,3 +487,14 @@ def test_ui_warnings():
         assert False  # should not get here
     except RuntimeWarning:
         pass  # cool
+
+
+@pytest.mark.unit
+def test_stream_table_contents_time_point():
+    m = ConcreteModel()
+    m.fs = FlowsheetBlock(dynamic=True, time_set=[0, 1], time_units=units.s)
+    with patch.object(m.fs, "stream_table") as stream_table:
+        assert (
+            m.fs._get_stream_table_contents(time_point=1) is stream_table.return_value
+        )
+        stream_table.assert_called_once_with(time_point=1)
