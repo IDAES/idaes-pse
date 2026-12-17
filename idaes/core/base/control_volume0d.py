@@ -1289,10 +1289,11 @@ class ControlVolume0DBlockData(ControlVolumeBlockData):
                 "include_enthalpy_of_formation",
                 False,
             ):
-                raise ConfigurationError(
-                    f"{self.name} has_heat_of_reaction=True would double count "
-                    "the heat of reaction because the property package has "
-                    "include_enthalpy_of_formation=True."
+                _log.warning(
+                    f"{self.name} has_heat_of_reaction=True with "
+                    "include_enthalpy_of_formation=True double counts the heat of "
+                    "reaction. Set either has_heat_of_reaction=False or "
+                    "include_enthalpy_of_formation=False."
                 )
             if not (
                 hasattr(self, "rate_reaction_extent")
