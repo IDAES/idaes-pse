@@ -292,6 +292,18 @@ class TestBuild(object):
             )
 
     @pytest.mark.unit
+    def test_dynamic_time_set_repeated_setup(self):
+        m = ConcreteModel()
+        m.fs = FlowsheetBlock(dynamic=True, time_set=[0, 1, 2], time_units=units.s)
+        time = m.fs.time
+
+        m.fs._setup_dynamics()
+
+        assert m.fs.time is time
+        assert m.fs.config.time is time
+        assert list(time) == [0, 1, 2]
+
+    @pytest.mark.unit
     def test_time_units_ss(self):
         m = ConcreteModel()
         m.fs = FlowsheetBlock(dynamic=False, time_units=units.s)

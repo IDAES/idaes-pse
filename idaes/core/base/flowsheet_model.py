@@ -187,6 +187,15 @@ within this flowsheet if not otherwise specified,
 
         self._time_units = None
 
+        # Check the original options before _setup_dynamics populates config.time.
+        if (
+            self.config.time is not None
+            and self.config.get("time_set") in self.config.user_values()
+        ):
+            raise ConfigurationError(
+                f"{self.name} - time and time_set cannot both be specified."
+            )
+
         # Set up dynamic flag and time domain
         self._setup_dynamics()
 
@@ -333,10 +342,6 @@ within this flowsheet if not otherwise specified,
             )
 
         if self.config.time is not None:
-            if self.config.get("time_set") in self.config.user_values():
-                raise ConfigurationError(
-                    f"{self.name} - time and time_set cannot both be specified."
-                )
             # Validate user provided time domain
             if self.config.dynamic is True and not isinstance(
                 self.config.time, ContinuousSet
